@@ -212,7 +212,9 @@ def code_version() -> dict:
             ["git", *arguments], capture_output=True, text=True, check=False
         ).stdout.strip()
 
-    return {"commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "-s"))}
+    # Changes to tracked files only: new reports in the results folder are not code.
+    changed = git("status", "--short", "--untracked-files=no")
+    return {"commit": git("rev-parse", "HEAD"), "dirty": bool(changed)}
 
 
 def evaluate(
