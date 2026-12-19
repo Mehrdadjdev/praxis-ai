@@ -1,7 +1,9 @@
 import json
 
+import pytest
 from sqlalchemy import text
 
+from praxis_ai.agent import ungrounded_amounts
 from tests.conftest import tool_call
 
 OVERDUE_SQL = (
@@ -184,3 +186,57 @@ def test_a_step_records_the_arguments_the_tool_ran_with(make_agent):
     # A refused call keeps what the model sent.
     assert tools[2]["arguments"] == {"invoice_id": "INV-00-0000"}
     assert "no invoice with number" in tools[2]["result"]["error"]
+
+
+@pytest.mark.parametrize(
+    "answer, expected",
+    [
+        ("The balance due is $34,006.80.", []),
+        ("The balance due is 34006.80 on invoice 30, due 2026-10-24.", []),
+        ("The balance due is $34,068.80.", ["34068.80"]),
+        ("The average is 1234.57 and the total 99.00.", ["99.00"]),
+        ("There are 4 overdue invoices, 2.5 times last month.", []),
+        ("You asked about 250.00, which is not billed anywhere.", []),
+    ],
+)
+def test_amounts_in_an_answer_must_come_from_a_tool_result(answer, expected):
+    messages = [
+        {"role": "system", "content": "Amounts such as 99.00 here do not count."},
+        {"role": "user", "content": "Is 250.00 billed anywhere? What is the balance?"},
+        {"role": "assistant", "content": "I think 99.00."},
+        {"role": "tool", "content": '{"balance_due": "34006.80", "avg": "1234.5678"}'},
+    ]
+
+    assert ungrounded_amounts(answer, messages) == expected
+
+
+def test_a_miscopied_amount_is_sent_back_once_and_then_flagged(make_agent):
+    agent = make_agent(
+        [
+            tool_call("get_invoice", invoice_id=30),
+            "The balance due on invoice 30 is $34,068.80.",
+            "The balance due on invoice 30 is $34,006.80.",
+        ]
+    )
+    run = agent.start("What is the balance due on invoice 30?")
+
+    assert run["status"] == "completed"
+    assert run["answer"] == "The balance due on invoice 30 is $34,006.80."
+    wrong, right = run["steps"][2], run["steps"][3]
+    assert wrong["result"]["ungrounded_amounts"] == ["34068.80"]
+    assert "ungrounded_amounts" not in right["result"]
+    assert "34068.80" in agent.model.calls[-1]["messages"][-1]["content"]
+
+    stubborn = make_agent(
+        [
+            tool_call("get_invoice", invoice_id=30),
+            "The balance is 777.77.",
+            "The balance is 888.88.",
+        ]
+    )
+    run = stubborn.start("What is the balance due on invoice 30?")
+
+    # The second answer stands, and its step says what could not be checked.
+    assert run["status"] == "completed"
+    assert run["answer"] == "The balance is 888.88."
+    assert run["steps"][-1]["result"]["ungrounded_amounts"] == ["888.88"]

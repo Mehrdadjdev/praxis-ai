@@ -16,10 +16,12 @@ so a reviewer can replay a run, including one that failed or was stopped.
 import argparse
 import json
 import operator
+import re
 import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, TypedDict
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -62,6 +64,28 @@ Work in steps. Call a tool, read its result, then decide the next step.
 """
 
 
+# An amount of money as a model writes it: 34006.80 or 34,006.80.
+AMOUNT = re.compile(r"(?<![\w.,])(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}(?![\d,]|\.\d)")
+NUMBER = re.compile(r"\d+(?:\.\d+)?")
+CENT = Decimal("0.01")
+
+
+def ungrounded_amounts(answer: str, messages: list[dict]) -> list[str]:
+    """Amounts in the answer that no tool result and no user message contains.
+
+    A small model sometimes miscopies a figure, or adds figures up itself. The
+    check is done by code: an amount counts as grounded when some number the
+    model was given equals it to the cent.
+    """
+    given = set()
+    for message in messages:
+        if message["role"] in ("tool", "user"):
+            for number in NUMBER.findall(message["content"].replace(",", "")):
+                given.add(Decimal(number).quantize(CENT, ROUND_HALF_UP))
+    amounts = {amount.replace(",", "") for amount in AMOUNT.findall(answer)}
+    return sorted(amount for amount in amounts if Decimal(amount) not in given)
+
+
 class State(TypedDict):
     run_id: str
     messages: Annotated[list[dict], operator.add]
@@ -72,6 +96,8 @@ class State(TypedDict):
     answer: str | None
     # The approval the run is waiting for, if any.
     approval_id: int | None
+    # Whether the model has already been asked once to correct its amounts.
+    corrected: bool
 
 
 class Agent:
@@ -97,7 +123,7 @@ class Agent:
         graph.add_node("tools", self._run_tools)
         graph.add_node("approval", self._await_approval)
         graph.add_edge(START, "model")
-        graph.add_conditional_edges("model", self._after_model, ["tools", END])
+        graph.add_conditional_edges("model", self._after_model, ["tools", "model", END])
         graph.add_conditional_edges("tools", self._after_tools, ["approval", "model"])
         graph.add_edge("approval", "model")
         return graph
@@ -127,12 +153,13 @@ class Agent:
         usage = {"seconds": round(time.perf_counter() - started, 2)} | (
             reply.get("usage") or {}
         )
-        self._record(
-            state,
-            number,
-            "model",
-            result={"content": content, "tool_calls": calls, "usage": usage},
-        )
+        result = {"content": content, "tool_calls": calls, "usage": usage}
+        # An answer is checked before it is used: its amounts must be ones the
+        # tools returned.
+        ungrounded = [] if calls else ungrounded_amounts(content, state["messages"])
+        if ungrounded:
+            result["ungrounded_amounts"] = ungrounded
+        self._record(state, number, "model", result=result)
         changes = {
             "messages": [
                 {
@@ -144,12 +171,28 @@ class Agent:
             "step": number,
             "model_calls": state["model_calls"] + 1,
         }
-        if not calls:
+        if ungrounded and not state.get("corrected"):
+            # One chance to correct it. A second such answer stands, with the
+            # amounts flagged in its step for the reader.
+            changes["messages"].append(
+                {
+                    "role": "user",
+                    "content": "[Check] These amounts are in no tool result: "
+                    f"{', '.join(ungrounded)}. Copy amounts exactly as the tools "
+                    "returned them. If you need a sum or a difference, get it "
+                    "with run_sql. Then give your answer again.",
+                }
+            )
+            changes["corrected"] = True
+        elif not calls:
             changes |= {"status": "completed", "answer": content}
         return changes
 
     def _after_model(self, state: State) -> str:
-        return "tools" if state["status"] == "running" else END
+        if state["status"] != "running":
+            return END
+        # After a check message the model answers again.
+        return "model" if state["messages"][-1]["role"] == "user" else "tools"
 
     def _run_tools(self, state: State) -> dict:
         messages = []
@@ -284,6 +327,7 @@ class Agent:
             "status": "running",
             "answer": None,
             "approval_id": None,
+            "corrected": False,
         }
         return self._advance(run_id, state)
 
