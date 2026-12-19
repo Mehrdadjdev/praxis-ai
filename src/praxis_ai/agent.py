@@ -46,6 +46,8 @@ MAX_MODEL_CALLS = 8
 MAX_CORRECTIONS = 2
 # How often a failing call may be sent again unchanged before the tools are taken away.
 MAX_REPEATS = 2
+# How much of a model's reasoning a step keeps.
+REASONING_KEPT = 2000
 
 SYSTEM_PROMPT = f"""\
 You are an accounts-payable assistant for Northgate Trading Ltd.
@@ -121,7 +123,13 @@ def guessed_id(arguments: dict, messages: list[dict]) -> str | None:
     about INV-11-0002 and calls a tool with invoice id 11 has made the id up
     from the number, and would act on another invoice.
     """
-    given = " ".join(m["content"] for m in messages if m["role"] in ("user", "tool"))
+    # A refusal names the id it refuses, so an error result grounds nothing.
+    given = " ".join(
+        message["content"]
+        for message in messages
+        if message["role"] in ("user", "tool")
+        and not message["content"].startswith(('{"error"', CHECK))
+    )
     asked = " ".join(m["content"] for m in messages if m["role"] == "user")
     for key, kind in ID_ARGUMENTS.items():
         value = arguments.get(key)
@@ -236,6 +244,10 @@ class Agent:
             reply.get("usage") or {}
         )
         result = {"content": content, "tool_calls": calls, "usage": usage}
+        if reply.get("thinking"):
+            # What the model reasoned, for the reader of the trace only. It is
+            # not sent back to the model.
+            result["reasoning"] = reply["thinking"][:REASONING_KEPT]
         # An answer is checked before it is used: its amounts must be ones the
         # tools returned.
         ungrounded = [] if calls else ungrounded_amounts(content, state["messages"])
@@ -259,6 +271,8 @@ class Agent:
         problem = None
         if not content.strip():
             problem = "Your reply was empty. Call a tool, or answer the question."
+            # The same context would give the same empty reply again.
+            changes["repeats"] = state.get("repeats", 0) + 1
         elif PROMISE.search(content) and not state.get("stuck"):
             problem = (
                 "You said what you would do next but called no tool. Do it now "

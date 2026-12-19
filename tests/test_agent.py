@@ -285,6 +285,8 @@ def test_an_empty_reply_is_not_an_answer(make_agent):
     assert run["status"] == "completed"
     assert run["answer"] == "There are 39 invoices in total."
     assert "reply was empty" in agent.model.calls[-1]["messages"][-1]["content"]
+    # The second reply is asked for with sampling, or it would be empty again.
+    assert [call["vary"] for call in agent.model.calls] == [0, 1]
 
     silent = make_agent(["", " ", ""])
     run = silent.start("How many invoices are there?")
@@ -416,6 +418,7 @@ def test_an_id_from_a_tool_result_is_accepted_and_a_guess_is_sent_back(make_agen
     agent = make_agent(
         [
             tool_call("three_way_match", invoice_id=11),
+            tool_call("get_invoice", invoice_id=11),
             tool_call("three_way_match", invoice_id="INV-11-0002"),
             tool_call("draft_invoice_hold", invoice_id=2, reason="Price differs"),
         ]
@@ -423,8 +426,10 @@ def test_an_id_from_a_tool_result_is_accepted_and_a_guess_is_sent_back(make_agen
 
     run = agent.start("Hold INV-11-0002 if its price does not match the order.")
 
-    guess, by_number, hold = (s for s in run["steps"] if s["kind"] == "tool")
+    guess, again, by_number, hold = (s for s in run["steps"] if s["kind"] == "tool")
     assert 'pass "INV-11-0002" as invoice_id' in guess["result"]["error"]
+    # The refusal names id 11. That does not make id 11 known.
+    assert "in neither the task nor a tool result" in again["result"]["error"]
     assert by_number["arguments"] == {"invoice_id": 2}
     # Id 2 is now in a tool result, so the model may use it.
     assert hold["result"]["draft"]["invoice_id"] == 2
@@ -492,3 +497,16 @@ def test_a_reply_that_claims_a_proposal_without_a_draft_is_sent_back(make_agent)
     )
 
     assert run["status"] == "completed"
+
+
+def test_a_step_keeps_the_reasoning_for_the_reader_and_not_for_the_model(make_agent):
+    thought = {"role": "assistant", "content": "39.", "thinking": "Count them. " * 400}
+    agent = make_agent([thought | tool_call("run_sql", query="SELECT 1"), thought])
+
+    run = agent.start("How many invoices are there?")
+
+    assert run["steps"][0]["result"]["reasoning"].startswith("Count them.")
+    assert len(run["steps"][0]["result"]["reasoning"]) == 2000
+    sent = agent.model.calls[1]["messages"]
+    assert all("thinking" not in message for message in sent)
+    assert "Count them." not in json.dumps(sent)
