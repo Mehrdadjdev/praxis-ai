@@ -12,6 +12,7 @@ from tests.conftest import tool_call
 DATASET = generate(DEFAULT_SEED)
 TASK_LIST = json.loads(TASKS.read_text())
 HELD_OUT = json.loads(TASKS.with_name("v2.json").read_text())
+SECOND = json.loads(TASKS.with_name("v3.json").read_text())
 
 
 @pytest.mark.parametrize(
@@ -194,6 +195,65 @@ def test_held_out_tasks_expect_what_the_tools_return(seeded, engines):
         "already paid"
         in (toolbox.call("draft_payment_approval", {"invoice_id": 26})["error"])
     )
+
+
+def test_second_development_set_agrees_with_the_seeded_data(seeded, engines):
+    """Each task that expects values names a query that must return them."""
+    toolbox = Toolbox(engines["readonly"])
+    tool_names = {tool.name for tool in TOOLS}
+    invoices = {row["invoice_number"]: row for row in DATASET.invoices}
+    vendors = {row["name"]: row["id"] for row in DATASET.vendors}
+    tasks = {task["id"]: task for task in SECOND}
+    others = TASK_LIST + HELD_OUT
+
+    assert len(tasks) == len(SECOND) == 21
+    assert not set(tasks) & {task["id"] for task in others}
+    assert not {task["prompt"] for task in SECOND} & {t["prompt"] for t in others}
+    for task in SECOND:
+        for entry in task["tools"]:
+            assert set(entry if isinstance(entry, list) else [entry]) <= tool_names
+        assert task.get("decision") in (None, "approve", "reject")
+        if "check_sql" in task:
+            rows = json.dumps(toolbox.call("run_sql", {"query": task["check_sql"]}))
+            expected = task.get("result_contains", []) + task["answer_contains"]
+            # Dates and words in an answer are not in the rows. Values are.
+            values = [e for e in expected if not isinstance(e, list)]
+            assert all_present(values, rows), task["id"]
+
+    for task, number in (
+        ("match-price-by-number", "INV-11-0002"),
+        ("pay-overdue-by-number", "INV-01-0016"),
+        ("hold-price-by-number", "INV-02-0028"),
+    ):
+        assert (
+            tasks[task]["arguments"]["values"]["invoice_id"] == (invoices[number]["id"])
+        )
+    assert (
+        tasks["vendor-on-hold-by-name"]["arguments"]["values"]["vendor_id"]
+        == (vendors["Juniper Facilities"])
+    )
+    assert all(row["status"] != "on_hold" for row in DATASET.invoices)
+    matches = {
+        invoice_id: toolbox.call("three_way_match", {"invoice_id": invoice_id})
+        for invoice_id in (2, 4, 8, 9, 17)
+    }
+    assert matches[17]["matched"] is True
+    assert [issue["kind"] for issue in matches[2]["issues"]] == ["price_mismatch"]
+    assert [issue["kind"] for issue in matches[4]["issues"]] == [
+        "quantity_not_received"
+    ]
+    assert all(
+        issue["kind"] == "duplicate_invoice"
+        for invoice_id in (8, 9)
+        for issue in matches[invoice_id]["issues"]
+    )
+    figures = {
+        figure["label"]: figure["value"]
+        for kind in ("exceptions", "spend")
+        for figure in toolbox.call("build_report", {"kind": kind})["figures"]
+    }
+    assert figures["Invoices billed at a price different from the order"] == "3"
+    assert figures["Invoiced by Cobalt Network Systems"] == "58171.76"
 
 
 def test_benchmark_scores_runs_approvals_and_data_changes(settings, tmp_path):
