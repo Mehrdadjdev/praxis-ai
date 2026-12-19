@@ -28,11 +28,17 @@ from praxis_ai.models import (
     INVOICE_STATUSES,
     PURCHASE_ORDER_STATUSES,
     VENDOR_STATUSES,
+    Base,
 )
 from praxis_ai.reports import ReportKind, build_report
 from praxis_ai.seed import AS_OF
 
 ROW_LIMIT = 50
+# How often one query is corrected by the code before its error goes to the model.
+MAX_REPAIRS = 3
+COLUMN_NAMES = {
+    column.name for table in Base.metadata.tables.values() for column in table.columns
+}
 STATEMENT_TIMEOUT_MS = 5000
 
 # Anything that writes, locks or is not understood as a plain query.
@@ -59,6 +65,7 @@ CLOCK_FUNCTIONS = {
     "transaction_timestamp",
     "timeofday",
 }
+STRAIGHT_QUOTES = str.maketrans("\u2018\u2019\u201c\u201d", "''\"\"")
 CLOCK_WORDS = re.compile(r"\b(current_date|current_timestamp|now\s*\()", re.IGNORECASE)
 
 
@@ -88,6 +95,8 @@ def guard_select(query: str) -> str:
     This check gives the model a clear refusal. The read-only database role is
     what actually makes writing impossible.
     """
+    # Some models type curly quotes, which SQL does not know.
+    query = query.translate(STRAIGHT_QUOTES)
     try:
         statements = [s for s in sqlglot.parse(query, read="postgres") if s]
     except sqlglot.errors.SqlglotError as error:
@@ -165,23 +174,21 @@ def _unknown_status(statement: exp.Expression) -> str | None:
 def run_sql(connection: Connection, arguments: RunSql) -> dict:
     query = guard_select(arguments.query)
     notes = []
-    try:
-        # A savepoint, so that the connection survives a query that fails.
-        with connection.begin_nested():
-            result = _limited(connection, query)
-    except DBAPIError as error:
-        alias = _misused_alias(query, error)
-        if alias is None:
-            raise
-        # The model used a SELECT-list name where PostgreSQL wants the expression,
-        # a habit from other databases. What it meant is not in doubt, so the
-        # code puts the expression in and says so.
-        query = _inline_alias(query, alias)
+    for _ in range(MAX_REPAIRS):
+        try:
+            # A savepoint, so that the connection survives a query that fails.
+            with connection.begin_nested():
+                result = _limited(connection, query)
+            break
+        except DBAPIError as error:
+            repaired = _repair(query, error)
+            if repaired is None:
+                raise
+            # The repaired query passes the same checks as any other.
+            query, note = guard_select(repaired[0]), repaired[1]
+            notes.append(note)
+    else:
         result = _limited(connection, query)
-        notes.append(
-            f"'{alias}' in WHERE or HAVING was read as the expression it names "
-            "in the SELECT list."
-        )
     if CLOCK_WORDS.search(arguments.query):
         notes.append(
             f"The current date was read as {AS_OF.isoformat()}, today in this data."
@@ -206,34 +213,51 @@ def _limited(connection: Connection, query: str):
     )
 
 
-def _inline_alias(query: str, alias: str) -> str:
-    """The query with the alias replaced, in WHERE and HAVING, by its expression."""
-    statement = sqlglot.parse_one(query, read="postgres")
-    named = {node.alias.lower(): node.this for node in statement.find_all(exp.Alias)}[
-        alias.lower()
-    ]
-    misplaced = [
-        column
-        for clause in statement.find_all(exp.Where, exp.Having)
-        for column in clause.find_all(exp.Column)
-        if not column.table and column.name.lower() == alias.lower()
-    ]
-    for column in misplaced:
-        column.replace(named.copy())
-    return statement.sql(dialect="postgres")
+def _repair(query: str, error: DBAPIError) -> tuple[str, str] | None:
+    """A corrected query and a note, for two slips whose meaning is not in doubt.
 
-
-def _misused_alias(query: str, error: DBAPIError) -> str | None:
-    """The SELECT-list alias the failed query used where PostgreSQL wants an
-    expression, a habit models bring from other databases."""
+    Both show up as PostgreSQL not finding a column. One is a SELECT-list name
+    used in WHERE or HAVING, a habit from other databases. The other is text in
+    double quotes, which SQL reads as a column name. The code puts it right and
+    says so in the result, which is quicker and surer than asking the model to.
+    """
     missing = re.search(r'column "(.+?)" does not exist', str(error.orig))
     if missing is None:
         return None
-    aliases = {
-        node.alias.lower()
-        for node in sqlglot.parse_one(query, read="postgres").find_all(exp.Alias)
-    }
-    return missing[1] if missing[1].lower() in aliases else None
+    name = missing[1].lower()
+    statement = sqlglot.parse_one(query, read="postgres")
+    named = {node.alias.lower(): node.this for node in statement.find_all(exp.Alias)}
+
+    if name in named:
+        misplaced = [
+            column
+            for clause in statement.find_all(exp.Where, exp.Having)
+            for column in clause.find_all(exp.Column)
+            if not column.table and column.name.lower() == name
+        ]
+        for column in misplaced:
+            column.replace(named[name].copy())
+        note = (
+            f"'{missing[1]}' in WHERE or HAVING was read as the expression it "
+            "names in the SELECT list."
+        )
+    else:
+        quoted = [
+            column
+            for column in statement.find_all(exp.Column)
+            if column.this.quoted
+            and not column.table
+            and column.name.lower() not in COLUMN_NAMES | set(named)
+        ]
+        if not quoted:
+            return None
+        for column in quoted:
+            column.replace(exp.Literal.string(column.name))
+        note = (
+            "Text in double quotes was read as text. In SQL, text takes single "
+            "quotes: 'paid'."
+        )
+    return statement.sql(dialect="postgres"), note
 
 
 # --- Lookups -------------------------------------------------------------------
@@ -556,7 +580,8 @@ TOOLS = [
         "- invoice_lines(id, invoice_id -> invoices.id, purchase_order_line_id -> "
         "purchase_order_lines.id, line_number, description, quantity, unit_price)\n"
         "- payments(id, invoice_id -> invoices.id, paid_on, amount, approval_id)\n"
-        "An invoice is unpaid while status != 'paid'. "
+        "An invoice is unpaid while status != 'paid'. It is overdue when it is "
+        f"unpaid and due_date < DATE '{AS_OF.isoformat()}'. "
         f"At most {ROW_LIMIT} rows are returned. Today is {AS_OF.isoformat()}: "
         f"write DATE '{AS_OF.isoformat()}'. CURRENT_DATE is read as that date.",
         RunSql,

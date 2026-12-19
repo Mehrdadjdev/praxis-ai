@@ -414,3 +414,32 @@ def test_a_query_about_today_runs_on_the_business_date_and_says_so(toolbox):
     assert "read as 2026-12-01" in overdue["note"]
     assert "due_date < CAST('2026-12-01' AS DATE)" in overdue["query_run"]
     assert "note" not in toolbox.call("run_sql", {"query": "SELECT 1"})
+
+
+def test_text_in_double_or_curly_quotes_is_read_as_text(toolbox):
+    double = toolbox.call(
+        "run_sql",
+        {
+            "query": 'SELECT count(*) FROM invoices WHERE status != "paid" '
+            'AND due_date < "2026-12-01"'
+        },
+    )
+    assert double["rows"] == [[4]]
+    assert "text takes single quotes" in double["note"]
+    assert "status <> 'paid' AND due_date < '2026-12-01'" in double["query_run"]
+
+    curly = toolbox.call(
+        "run_sql",
+        {"query": "SELECT count(*) FROM invoices WHERE status != \u201cpaid\u201d"},
+    )
+    assert curly["rows"] == [[19]]
+
+    # A real column in double quotes is left alone.
+    assert toolbox.call("run_sql", {"query": 'SELECT count("total") FROM invoices'})[
+        "rows"
+    ] == [[39]]
+    # The repaired query goes through the same checks: this status does not exist.
+    unknown = toolbox.call(
+        "run_sql", {"query": 'SELECT count(*) FROM invoices WHERE status = "unpaid"'}
+    )
+    assert "There is no status 'unpaid'" in unknown["error"]
