@@ -46,6 +46,6 @@ The estimates total 20 to 25 hours.
 
 ## Release status
 
-Planning. The repository contains the roadmap, the engineering guide and this plan. No application code exists yet.
+Phase 1 in progress.
 
 See [the progress log](PROGRESS.md) for verified milestones and the current next step.

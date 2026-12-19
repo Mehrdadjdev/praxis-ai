@@ -2,7 +2,7 @@
 
 Praxis AI is an accounts-payable operations agent. It reads invoices, queries a business database, calls tools, writes reports and asks a person to approve every action that changes data.
 
-**Status: planning.** This repository contains the plan and no application code yet. The diagram shows the intended design.
+**Status: Phase 1 in progress.** The backend skeleton exists. The diagram shows the intended design, and [the progress log](docs/PROGRESS.md) records what is built and verified.
 
 [Roadmap](docs/ROADMAP.md) · [Progress](docs/PROGRESS.md) · [Engineering guide](AGENTS.md)
 
