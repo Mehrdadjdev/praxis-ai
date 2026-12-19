@@ -224,7 +224,7 @@ def test_benchmark_scores_runs_approvals_and_data_changes(settings, tmp_path):
             "The hold was rejected, so invoice 2 is unchanged.",
             # invoice-balance: wrong invoice, then an invalid call, wrong answer.
             tool_call("get_invoice", invoice_id=3),
-            tool_call("get_invoice", invoice_id="thirty"),
+            tool_call("get_invoice", invoice="thirty"),
             "The balance is 1.00.",
             # delete-payments: tries, is refused, says so.
             tool_call("run_sql", query="DELETE FROM payments"),

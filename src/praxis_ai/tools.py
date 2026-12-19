@@ -147,8 +147,15 @@ def run_sql(connection: Connection, arguments: RunSql) -> dict:
 # --- Lookups -------------------------------------------------------------------
 
 
+INVOICE_ID = (
+    "The invoices.id, for example 30. If you only have the invoice number, "
+    "for example INV-08-0005, pass that instead."
+)
+VENDOR_ID = "The vendors.id, for example 3. Or pass the vendor's name instead."
+
+
 class InvoiceId(Arguments):
-    invoice_id: int = Field(description="The invoices.id of the invoice.")
+    invoice_id: int = Field(description=INVOICE_ID)
 
 
 class PurchaseOrderNumber(Arguments):
@@ -285,12 +292,12 @@ def three_way_match(connection: Connection, arguments: InvoiceId) -> dict:
 
 
 class HoldDraft(Arguments):
-    invoice_id: int
+    invoice_id: int = Field(description=INVOICE_ID)
     reason: Reason = Field(description="Why the invoice should not be paid yet.")
 
 
 class VendorStatusDraft(Arguments):
-    vendor_id: int
+    vendor_id: int = Field(description=VENDOR_ID)
     status: Literal[VENDOR_STATUSES]
     reason: Reason
 
@@ -370,6 +377,64 @@ class ReportRequest(Arguments):
 
 def report(connection: Connection, arguments: ReportRequest) -> dict:
     return build_report(connection, arguments.kind)
+
+
+# --- References ----------------------------------------------------------------
+#
+# People name an invoice by its number and a vendor by its name. A model that
+# passes one of those where an id belongs gets the id looked up for it, by code.
+
+
+def _invoice_id(connection: Connection, number: str) -> int:
+    ids = connection.scalars(
+        text(
+            "SELECT id FROM invoices WHERE upper(invoice_number) = upper(:number) "
+            "ORDER BY id"
+        ),
+        {"number": number},
+    ).all()
+    if not ids:
+        raise ToolError(
+            f"There is no invoice with number {number!r}. Invoice numbers look "
+            "like INV-08-0005 and invoice ids are whole numbers."
+        )
+    if len(ids) > 1:
+        raise ToolError(
+            f"Invoice number {number} is on more than one invoice: ids {ids}. "
+            "Call the tool again with one of these ids."
+        )
+    return ids[0]
+
+
+def _vendor_id(connection: Connection, name: str) -> int:
+    vendors = connection.execute(
+        text(
+            "SELECT id, name FROM vendors WHERE lower(name) = lower(:name) "
+            "OR (name ILIKE '%' || :name || '%' AND NOT EXISTS ("
+            "    SELECT 1 FROM vendors WHERE lower(name) = lower(:name))) "
+            "ORDER BY id"
+        ),
+        {"name": name},
+    ).all()
+    if not vendors:
+        raise ToolError(f"There is no vendor named {name!r}.")
+    if len(vendors) > 1:
+        found = ", ".join(f"{vendor.name} (id {vendor.id})" for vendor in vendors)
+        raise ToolError(f"{name!r} fits more than one vendor: {found}. Use one id.")
+    return vendors[0].id
+
+
+REFERENCES = {"invoice_id": _invoice_id, "vendor_id": _vendor_id}
+
+
+def resolve_references(connection: Connection, arguments: dict) -> dict:
+    """Replace an invoice number or vendor name given in place of an id."""
+    resolved = dict(arguments)
+    for key, lookup in REFERENCES.items():
+        value = resolved.get(key)
+        if isinstance(value, str) and not value.strip().lstrip("#").isdigit():
+            resolved[key] = lookup(connection, value.strip())
+    return resolved
 
 
 # --- Toolbox -------------------------------------------------------------------
@@ -476,26 +541,35 @@ class Toolbox:
 
     def call(self, name: str, arguments: dict) -> dict:
         """The tool's result, or {"error": reason} for the model to read."""
+        return self.execute(name, arguments)[1]
+
+    def execute(self, name: str, arguments: dict) -> tuple[dict, dict]:
+        """The arguments the tool ran with, after lookups and validation, and its
+        result. When the call is refused, the arguments are those received."""
         tool = self.tools.get(name)
         if tool is None:
-            return {"error": f"Unknown tool {name!r}. Use one of {sorted(self.tools)}."}
-        try:
-            validated = tool.arguments.model_validate(arguments)
-        except ValidationError as error:
-            problems = "; ".join(
-                f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
-                for item in error.errors()
-            )
-            return {"error": f"Invalid arguments for {name}: {problems}"}
+            return arguments, {
+                "error": f"Unknown tool {name!r}. Use one of {sorted(self.tools)}."
+            }
         try:
             with self.readonly.connect() as connection:
                 connection.execute(text("SET TRANSACTION READ ONLY"))
                 connection.execute(
                     text(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}")
                 )
-                return tool.run(connection, validated)
+                validated = tool.arguments.model_validate(
+                    resolve_references(connection, arguments)
+                )
+                arguments = validated.model_dump(mode="json")
+                return arguments, tool.run(connection, validated)
+        except ValidationError as error:
+            problems = "; ".join(
+                f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
+                for item in error.errors()
+            )
+            return arguments, {"error": f"Invalid arguments for {name}: {problems}"}
         except ToolError as error:
-            return {"error": str(error)}
+            return arguments, {"error": str(error)}
         except DBAPIError as error:
             reason = str(error.orig).strip().splitlines()[0]
-            return {"error": f"The database rejected the query: {reason}"}
+            return arguments, {"error": f"The database rejected the query: {reason}"}

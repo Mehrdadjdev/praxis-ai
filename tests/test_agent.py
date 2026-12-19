@@ -102,7 +102,7 @@ def test_the_run_recovers_from_tool_errors(make_agent):
     agent = make_agent(
         [
             tool_call("run_sql", query="SELECT nope FROM invoices"),
-            tool_call("get_invoice", invoice_id="five"),
+            tool_call("get_invoice", invoice=5),
             tool_call("pay_now", invoice_id=5),
             tool_call("run_sql", query="SELECT count(*) FROM invoices"),
             "There are 39 invoices.",
@@ -163,3 +163,24 @@ def test_state_is_in_postgresql_and_survives_new_connections(make_agent):
         "assistant",
     ]
     assert second.get_run(run["id"]) == run
+
+
+def test_a_step_records_the_arguments_the_tool_ran_with(make_agent):
+    agent = make_agent(
+        [
+            tool_call("get_invoice", invoice_id="INV-08-0005"),
+            tool_call("three_way_match", invoice_id="5"),
+            tool_call("get_invoice", invoice_id="INV-00-0000"),
+            "Invoice 5 matches.",
+        ]
+    )
+
+    run = agent.start("Does INV-08-0005 match?")
+
+    tools = [step for step in run["steps"] if step["kind"] == "tool"]
+    # Looked up by number, and read from text: both are stored as the id used.
+    assert [step["arguments"] for step in tools[:2]] == [{"invoice_id": 5}] * 2
+    assert tools[0]["result"]["id"] == 5
+    # A refused call keeps what the model sent.
+    assert tools[2]["arguments"] == {"invoice_id": "INV-00-0000"}
+    assert "no invoice with number" in tools[2]["result"]["error"]

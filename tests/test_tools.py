@@ -298,3 +298,58 @@ def test_sql_tool_description_names_every_column_and_status_value(engines):
         assert column in listed, f"{table}.{column}"
     for status in ("received", "approved", "on_hold", "paid", "blocked", "closed"):
         assert f"'{status}'" in description
+
+
+def test_an_invoice_number_or_vendor_name_is_accepted_where_an_id_belongs(toolbox):
+    by_number = toolbox.call("get_invoice", {"invoice_id": "inv-08-0005"})
+    assert by_number == toolbox.call("get_invoice", {"invoice_id": 5})
+    assert (
+        toolbox.call("three_way_match", {"invoice_id": " INV-11-0002 "})["invoice_id"]
+        == 2
+    )
+
+    arguments, result = toolbox.execute(
+        "draft_vendor_status_change",
+        {
+            "vendor_id": "kestrel packaging",
+            "status": "blocked",
+            "reason": "Billed twice",
+        },
+    )
+    assert arguments["vendor_id"] == 11
+    assert result["draft"]["vendor_id"] == 11
+    partial = toolbox.execute(
+        "draft_vendor_status_change",
+        {"vendor_id": "Kestrel", "status": "on_hold", "reason": "Under review"},
+    )
+    assert partial[0]["vendor_id"] == 11
+
+
+def test_a_reference_that_fits_no_row_or_several_is_refused_with_the_choices(toolbox):
+    # The planted duplicate: two invoices carry this number.
+    duplicate = toolbox.call(
+        "draft_invoice_hold", {"invoice_id": "INV-03-0008", "reason": "Twice"}
+    )
+    assert "more than one invoice: ids [8, 9]" in duplicate["error"]
+    assert (
+        "no invoice with number"
+        in toolbox.call("get_invoice", {"invoice_id": "INV-99-9999"})["error"]
+    )
+
+    several = toolbox.call(
+        "draft_vendor_status_change",
+        {"vendor_id": "e", "status": "blocked", "reason": "Because"},
+    )
+    assert "fits more than one vendor" in several["error"]
+    assert (
+        "no vendor named"
+        in toolbox.call(
+            "draft_vendor_status_change",
+            {"vendor_id": "Acme", "status": "blocked", "reason": "Because"},
+        )["error"]
+    )
+    # Text that is no reference at all is still a validation error.
+    assert (
+        "Invalid arguments"
+        in toolbox.call("get_invoice", {"invoice_id": None})["error"]
+    )

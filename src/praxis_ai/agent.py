@@ -163,7 +163,8 @@ class Agent:
                 }
             else:
                 # A failing tool returns {"error": ...}. The model reads it and goes on.
-                result = self.toolbox.call(name, arguments)
+                # The step records the arguments the tool actually ran with.
+                arguments, result = self.toolbox.execute(name, arguments)
             number += 1
             if "draft" in result:
                 with self.app.begin() as connection:
