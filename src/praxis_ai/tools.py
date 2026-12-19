@@ -23,7 +23,11 @@ from praxis_ai.actions import (
     Reason,
     SetVendorStatus,
 )
-from praxis_ai.models import VENDOR_STATUSES
+from praxis_ai.models import (
+    INVOICE_STATUSES,
+    PURCHASE_ORDER_STATUSES,
+    VENDOR_STATUSES,
+)
 from praxis_ai.reports import ReportKind, build_report
 from praxis_ai.seed import AS_OF
 
@@ -341,6 +345,10 @@ def report(connection: Connection, arguments: ReportRequest) -> dict:
 # --- Toolbox -------------------------------------------------------------------
 
 
+def _values(statuses: tuple[str, ...]) -> str:
+    return " | ".join(f"'{status}'" for status in statuses)
+
+
 @dataclass(frozen=True)
 class Tool:
     name: str
@@ -352,16 +360,20 @@ class Tool:
 TOOLS = [
     Tool(
         "run_sql",
-        "Run one read-only SELECT on the accounts-payable database. Tables: "
-        "vendors(id, name, payment_terms_days, status), "
-        "purchase_orders(id, po_number, vendor_id, order_date, status), "
-        "purchase_order_lines(id, purchase_order_id, line_number, description, "
-        "quantity, unit_price, quantity_received), "
-        "invoices(id, invoice_number, vendor_id, purchase_order_id, invoice_date, "
-        "due_date, total, status), "
-        "invoice_lines(id, invoice_id, purchase_order_line_id, line_number, "
-        "description, quantity, unit_price), "
-        "payments(id, invoice_id, paid_on, amount). "
+        "Run one read-only PostgreSQL SELECT on the accounts-payable database.\n"
+        "Tables:\n"
+        f"- vendors(id, name, payment_terms_days, status: {_values(VENDOR_STATUSES)})\n"
+        "- purchase_orders(id, po_number like 'PO-0007', vendor_id -> vendors.id, "
+        f"order_date, status: {_values(PURCHASE_ORDER_STATUSES)})\n"
+        "- purchase_order_lines(id, purchase_order_id -> purchase_orders.id, "
+        "line_number, description, quantity, unit_price, quantity_received)\n"
+        "- invoices(id, invoice_number like 'INV-08-0005', vendor_id -> vendors.id, "
+        "purchase_order_id -> purchase_orders.id, invoice_date, due_date, total, "
+        f"status: {_values(INVOICE_STATUSES)})\n"
+        "- invoice_lines(id, invoice_id -> invoices.id, purchase_order_line_id -> "
+        "purchase_order_lines.id, line_number, description, quantity, unit_price)\n"
+        "- payments(id, invoice_id -> invoices.id, paid_on, amount, approval_id)\n"
+        "An invoice is unpaid while status <> 'paid'. "
         f"At most {ROW_LIMIT} rows are returned. Today is {AS_OF.isoformat()}: "
         f"write DATE '{AS_OF.isoformat()}', never CURRENT_DATE or now().",
         RunSql,

@@ -249,3 +249,24 @@ def test_hold_and_vendor_drafts_validate_their_arguments(toolbox):
         ("pay_everything", {}),
     ):
         assert "error" in toolbox.call(name, arguments), (name, arguments)
+
+
+def test_sql_tool_description_names_every_column_and_status_value(engines):
+    """The model writes SQL from this text alone, so it must match the schema."""
+    description = Toolbox(engines["readonly"]).tools["run_sql"].description
+    with engines["owner"].connect() as connection:
+        columns = connection.execute(
+            text(
+                "SELECT table_name, column_name FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name IN ('vendors', "
+                "'purchase_orders', 'purchase_order_lines', 'invoices', "
+                "'invoice_lines', 'payments')"
+            )
+        ).all()
+
+    assert len(columns) == 36
+    for table, column in columns:
+        listed = description.split(f"- {table}(")[1].split(")\n")[0]
+        assert column in listed, f"{table}.{column}"
+    for status in ("received", "approved", "on_hold", "paid", "blocked", "closed"):
+        assert f"'{status}'" in description
