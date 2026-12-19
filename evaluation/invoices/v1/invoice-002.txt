@@ -1,0 +1,12 @@
+TAX INVOICE INV-11-0002
+Customer: Northgate Trading Ltd
+Supplier: Kestrel Packaging
+
+Issued 2026-11-26    Payment due 2026-12-10
+Your order reference: PO-0002
+
+No | Item | Quantity | Price each | Line total
+1 | Toner cartridge | 18 | 79.95 | 1439.10
+2 | Monitor 27 inch | 19 | 282.10 | 5359.90
+
+Amount payable: EUR 6799.00

@@ -1,0 +1,710 @@
+{
+  "invoice-001.txt": {
+    "vendor_name": "Juniper Facilities",
+    "invoice_number": "INV-10-0001",
+    "po_number": "PO-0001",
+    "invoice_date": "2026-11-19",
+    "due_date": "2026-12-03",
+    "lines": [
+      {
+        "description": "Laptop 14 inch",
+        "quantity": 5,
+        "unit_price": "1227.60",
+        "amount": "6138.00"
+      },
+      {
+        "description": "Standing desk",
+        "quantity": 14,
+        "unit_price": "507.60",
+        "amount": "7106.40"
+      },
+      {
+        "description": "Catering, per person",
+        "quantity": 18,
+        "unit_price": "16.28",
+        "amount": "293.04"
+      },
+      {
+        "description": "Cleaning service, monthly",
+        "quantity": 19,
+        "unit_price": "643.50",
+        "amount": "12226.50"
+      }
+    ],
+    "total": "25763.94"
+  },
+  "invoice-001.pdf": {
+    "vendor_name": "Juniper Facilities",
+    "invoice_number": "INV-10-0001",
+    "po_number": "PO-0001",
+    "invoice_date": "2026-11-19",
+    "due_date": "2026-12-03",
+    "lines": [
+      {
+        "description": "Laptop 14 inch",
+        "quantity": 5,
+        "unit_price": "1227.60",
+        "amount": "6138.00"
+      },
+      {
+        "description": "Standing desk",
+        "quantity": 14,
+        "unit_price": "507.60",
+        "amount": "7106.40"
+      },
+      {
+        "description": "Catering, per person",
+        "quantity": 18,
+        "unit_price": "16.28",
+        "amount": "293.04"
+      },
+      {
+        "description": "Cleaning service, monthly",
+        "quantity": 19,
+        "unit_price": "643.50",
+        "amount": "12226.50"
+      }
+    ],
+    "total": "25763.94"
+  },
+  "invoice-002.txt": {
+    "vendor_name": "Kestrel Packaging",
+    "invoice_number": "INV-11-0002",
+    "po_number": "PO-0002",
+    "invoice_date": "2026-11-26",
+    "due_date": "2026-12-10",
+    "lines": [
+      {
+        "description": "Toner cartridge",
+        "quantity": 18,
+        "unit_price": "79.95",
+        "amount": "1439.10"
+      },
+      {
+        "description": "Monitor 27 inch",
+        "quantity": 19,
+        "unit_price": "282.10",
+        "amount": "5359.90"
+      }
+    ],
+    "total": "6799.00"
+  },
+  "invoice-002.pdf": {
+    "vendor_name": "Kestrel Packaging",
+    "invoice_number": "INV-11-0002",
+    "po_number": "PO-0002",
+    "invoice_date": "2026-11-26",
+    "due_date": "2026-12-10",
+    "lines": [
+      {
+        "description": "Toner cartridge",
+        "quantity": 18,
+        "unit_price": "79.95",
+        "amount": "1439.10"
+      },
+      {
+        "description": "Monitor 27 inch",
+        "quantity": 19,
+        "unit_price": "282.10",
+        "amount": "5359.90"
+      }
+    ],
+    "total": "6799.00"
+  },
+  "invoice-003.txt": {
+    "vendor_name": "Kestrel Packaging",
+    "invoice_number": "INV-11-0003",
+    "po_number": "PO-0003",
+    "invoice_date": "2026-09-19",
+    "due_date": "2026-10-03",
+    "lines": [
+      {
+        "description": "Ethernet cable, 5 m",
+        "quantity": 12,
+        "unit_price": "8.81",
+        "amount": "105.72"
+      },
+      {
+        "description": "Shipping cartons, pack of 50",
+        "quantity": 8,
+        "unit_price": "58.90",
+        "amount": "471.20"
+      },
+      {
+        "description": "Catering, per person",
+        "quantity": 8,
+        "unit_price": "16.10",
+        "amount": "128.80"
+      }
+    ],
+    "total": "705.72"
+  },
+  "invoice-003.pdf": {
+    "vendor_name": "Kestrel Packaging",
+    "invoice_number": "INV-11-0003",
+    "po_number": "PO-0003",
+    "invoice_date": "2026-09-19",
+    "due_date": "2026-10-03",
+    "lines": [
+      {
+        "description": "Ethernet cable, 5 m",
+        "quantity": 12,
+        "unit_price": "8.81",
+        "amount": "105.72"
+      },
+      {
+        "description": "Shipping cartons, pack of 50",
+        "quantity": 8,
+        "unit_price": "58.90",
+        "amount": "471.20"
+      },
+      {
+        "description": "Catering, per person",
+        "quantity": 8,
+        "unit_price": "16.10",
+        "amount": "128.80"
+      }
+    ],
+    "total": "705.72"
+  },
+  "invoice-004.txt": {
+    "vendor_name": "Elmstead Print Works",
+    "invoice_number": "INV-05-0004",
+    "po_number": "PO-0004",
+    "invoice_date": "2026-11-23",
+    "due_date": "2026-12-07",
+    "lines": [
+      {
+        "description": "Catering, per person",
+        "quantity": 20,
+        "unit_price": "16.10",
+        "amount": "322.00"
+      },
+      {
+        "description": "Ethernet cable, 5 m",
+        "quantity": 4,
+        "unit_price": "9.43",
+        "amount": "37.72"
+      },
+      {
+        "description": "Printer paper, box of 5 reams",
+        "quantity": 14,
+        "unit_price": "23.28",
+        "amount": "325.92"
+      }
+    ],
+    "total": "685.64"
+  },
+  "invoice-004.pdf": {
+    "vendor_name": "Elmstead Print Works",
+    "invoice_number": "INV-05-0004",
+    "po_number": "PO-0004",
+    "invoice_date": "2026-11-23",
+    "due_date": "2026-12-07",
+    "lines": [
+      {
+        "description": "Catering, per person",
+        "quantity": 20,
+        "unit_price": "16.10",
+        "amount": "322.00"
+      },
+      {
+        "description": "Ethernet cable, 5 m",
+        "quantity": 4,
+        "unit_price": "9.43",
+        "amount": "37.72"
+      },
+      {
+        "description": "Printer paper, box of 5 reams",
+        "quantity": 14,
+        "unit_price": "23.28",
+        "amount": "325.92"
+      }
+    ],
+    "total": "685.64"
+  },
+  "invoice-005.txt": {
+    "vendor_name": "Hollis Furniture",
+    "invoice_number": "INV-08-0005",
+    "po_number": "PO-0005",
+    "invoice_date": "2026-10-17",
+    "due_date": "2026-10-31",
+    "lines": [
+      {
+        "description": "Cleaning service, monthly",
+        "quantity": 19,
+        "unit_price": "650.00",
+        "amount": "12350.00"
+      }
+    ],
+    "total": "12350.00"
+  },
+  "invoice-005.pdf": {
+    "vendor_name": "Hollis Furniture",
+    "invoice_number": "INV-08-0005",
+    "po_number": "PO-0005",
+    "invoice_date": "2026-10-17",
+    "due_date": "2026-10-31",
+    "lines": [
+      {
+        "description": "Cleaning service, monthly",
+        "quantity": 19,
+        "unit_price": "650.00",
+        "amount": "12350.00"
+      }
+    ],
+    "total": "12350.00"
+  },
+  "invoice-006.txt": {
+    "vendor_name": "Fennick Hardware",
+    "invoice_number": "INV-06-0006",
+    "po_number": "PO-0006",
+    "invoice_date": "2026-10-21",
+    "due_date": "2026-11-04",
+    "lines": [
+      {
+        "description": "Shipping cartons, pack of 50",
+        "quantity": 9,
+        "unit_price": "65.10",
+        "amount": "585.90"
+      },
+      {
+        "description": "Ethernet cable, 5 m",
+        "quantity": 3,
+        "unit_price": "8.10",
+        "amount": "24.30"
+      },
+      {
+        "description": "Monitor 27 inch",
+        "quantity": 10,
+        "unit_price": "341.00",
+        "amount": "3410.00"
+      },
+      {
+        "description": "Catering, per person",
+        "quantity": 19,
+        "unit_price": "18.20",
+        "amount": "345.80"
+      }
+    ],
+    "total": "4366.00"
+  },
+  "invoice-006.pdf": {
+    "vendor_name": "Fennick Hardware",
+    "invoice_number": "INV-06-0006",
+    "po_number": "PO-0006",
+    "invoice_date": "2026-10-21",
+    "due_date": "2026-11-04",
+    "lines": [
+      {
+        "description": "Shipping cartons, pack of 50",
+        "quantity": 9,
+        "unit_price": "65.10",
+        "amount": "585.90"
+      },
+      {
+        "description": "Ethernet cable, 5 m",
+        "quantity": 3,
+        "unit_price": "8.10",
+        "amount": "24.30"
+      },
+      {
+        "description": "Monitor 27 inch",
+        "quantity": 10,
+        "unit_price": "341.00",
+        "amount": "3410.00"
+      },
+      {
+        "description": "Catering, per person",
+        "quantity": 19,
+        "unit_price": "18.20",
+        "amount": "345.80"
+      }
+    ],
+    "total": "4366.00"
+  },
+  "invoice-007.txt": {
+    "vendor_name": "Elmstead Print Works",
+    "invoice_number": "INV-05-0007",
+    "po_number": "PO-0007",
+    "invoice_date": "2026-08-27",
+    "due_date": "2026-09-10",
+    "lines": [
+      {
+        "description": "Laptop 14 inch",
+        "quantity": 6,
+        "unit_price": "1351.60",
+        "amount": "8109.60"
+      },
+      {
+        "description": "Ethernet cable, 5 m",
+        "quantity": 4,
+        "unit_price": "9.34",
+        "amount": "37.36"
+      },
+      {
+        "description": "Toner cartridge",
+        "quantity": 2,
+        "unit_price": "75.84",
+        "amount": "151.68"
+      }
+    ],
+    "total": "8298.64"
+  },
+  "invoice-007.pdf": {
+    "vendor_name": "Elmstead Print Works",
+    "invoice_number": "INV-05-0007",
+    "po_number": "PO-0007",
+    "invoice_date": "2026-08-27",
+    "due_date": "2026-09-10",
+    "lines": [
+      {
+        "description": "Laptop 14 inch",
+        "quantity": 6,
+        "unit_price": "1351.60",
+        "amount": "8109.60"
+      },
+      {
+        "description": "Ethernet cable, 5 m",
+        "quantity": 4,
+        "unit_price": "9.34",
+        "amount": "37.36"
+      },
+      {
+        "description": "Toner cartridge",
+        "quantity": 2,
+        "unit_price": "75.84",
+        "amount": "151.68"
+      }
+    ],
+    "total": "8298.64"
+  },
+  "invoice-008.txt": {
+    "vendor_name": "Cobalt Network Systems",
+    "invoice_number": "INV-03-0008",
+    "po_number": "PO-0008",
+    "invoice_date": "2026-11-22",
+    "due_date": "2027-01-21",
+    "lines": [
+      {
+        "description": "Network switch, 24 port",
+        "quantity": 15,
+        "unit_price": "428.40",
+        "amount": "6426.00"
+      },
+      {
+        "description": "Ethernet cable, 5 m",
+        "quantity": 18,
+        "unit_price": "8.72",
+        "amount": "156.96"
+      },
+      {
+        "description": "Monitor 27 inch",
+        "quantity": 5,
+        "unit_price": "319.30",
+        "amount": "1596.50"
+      },
+      {
+        "description": "Office chair",
+        "quantity": 18,
+        "unit_price": "181.30",
+        "amount": "3263.40"
+      }
+    ],
+    "total": "11442.86"
+  },
+  "invoice-008.pdf": {
+    "vendor_name": "Cobalt Network Systems",
+    "invoice_number": "INV-03-0008",
+    "po_number": "PO-0008",
+    "invoice_date": "2026-11-22",
+    "due_date": "2027-01-21",
+    "lines": [
+      {
+        "description": "Network switch, 24 port",
+        "quantity": 15,
+        "unit_price": "428.40",
+        "amount": "6426.00"
+      },
+      {
+        "description": "Ethernet cable, 5 m",
+        "quantity": 18,
+        "unit_price": "8.72",
+        "amount": "156.96"
+      },
+      {
+        "description": "Monitor 27 inch",
+        "quantity": 5,
+        "unit_price": "319.30",
+        "amount": "1596.50"
+      },
+      {
+        "description": "Office chair",
+        "quantity": 18,
+        "unit_price": "181.30",
+        "amount": "3263.40"
+      }
+    ],
+    "total": "11442.86"
+  },
+  "invoice-009.txt": {
+    "vendor_name": "Cobalt Network Systems",
+    "invoice_number": "INV-03-0008",
+    "po_number": "PO-0008",
+    "invoice_date": "2026-11-25",
+    "due_date": "2027-01-24",
+    "lines": [
+      {
+        "description": "Network switch, 24 port",
+        "quantity": 15,
+        "unit_price": "428.40",
+        "amount": "6426.00"
+      },
+      {
+        "description": "Ethernet cable, 5 m",
+        "quantity": 18,
+        "unit_price": "8.72",
+        "amount": "156.96"
+      },
+      {
+        "description": "Monitor 27 inch",
+        "quantity": 5,
+        "unit_price": "319.30",
+        "amount": "1596.50"
+      },
+      {
+        "description": "Office chair",
+        "quantity": 18,
+        "unit_price": "181.30",
+        "amount": "3263.40"
+      }
+    ],
+    "total": "11442.86"
+  },
+  "invoice-009.pdf": {
+    "vendor_name": "Cobalt Network Systems",
+    "invoice_number": "INV-03-0008",
+    "po_number": "PO-0008",
+    "invoice_date": "2026-11-25",
+    "due_date": "2027-01-24",
+    "lines": [
+      {
+        "description": "Network switch, 24 port",
+        "quantity": 15,
+        "unit_price": "428.40",
+        "amount": "6426.00"
+      },
+      {
+        "description": "Ethernet cable, 5 m",
+        "quantity": 18,
+        "unit_price": "8.72",
+        "amount": "156.96"
+      },
+      {
+        "description": "Monitor 27 inch",
+        "quantity": 5,
+        "unit_price": "319.30",
+        "amount": "1596.50"
+      },
+      {
+        "description": "Office chair",
+        "quantity": 18,
+        "unit_price": "181.30",
+        "amount": "3263.40"
+      }
+    ],
+    "total": "11442.86"
+  },
+  "invoice-010.txt": {
+    "vendor_name": "Larkspur Electrical",
+    "invoice_number": "INV-12-0009",
+    "po_number": "PO-0009",
+    "invoice_date": "2026-10-04",
+    "due_date": "2026-12-03",
+    "lines": [
+      {
+        "description": "Standing desk",
+        "quantity": 5,
+        "unit_price": "523.80",
+        "amount": "2619.00"
+      },
+      {
+        "description": "Office chair",
+        "quantity": 8,
+        "unit_price": "166.50",
+        "amount": "1332.00"
+      },
+      {
+        "description": "Monitor 27 inch",
+        "quantity": 16,
+        "unit_price": "334.80",
+        "amount": "5356.80"
+      },
+      {
+        "description": "Software licence, annual seat",
+        "quantity": 6,
+        "unit_price": "223.44",
+        "amount": "1340.64"
+      }
+    ],
+    "total": "10648.44"
+  },
+  "invoice-010.pdf": {
+    "vendor_name": "Larkspur Electrical",
+    "invoice_number": "INV-12-0009",
+    "po_number": "PO-0009",
+    "invoice_date": "2026-10-04",
+    "due_date": "2026-12-03",
+    "lines": [
+      {
+        "description": "Standing desk",
+        "quantity": 5,
+        "unit_price": "523.80",
+        "amount": "2619.00"
+      },
+      {
+        "description": "Office chair",
+        "quantity": 8,
+        "unit_price": "166.50",
+        "amount": "1332.00"
+      },
+      {
+        "description": "Monitor 27 inch",
+        "quantity": 16,
+        "unit_price": "334.80",
+        "amount": "5356.80"
+      },
+      {
+        "description": "Software licence, annual seat",
+        "quantity": 6,
+        "unit_price": "223.44",
+        "amount": "1340.64"
+      }
+    ],
+    "total": "10648.44"
+  },
+  "invoice-011.txt": {
+    "vendor_name": "Garnet Catering",
+    "invoice_number": "INV-07-0010",
+    "po_number": "PO-0010",
+    "invoice_date": "2026-09-19",
+    "due_date": "2026-11-03",
+    "lines": [
+      {
+        "description": "Office chair",
+        "quantity": 2,
+        "unit_price": "192.40",
+        "amount": "384.80"
+      },
+      {
+        "description": "Cleaning service, monthly",
+        "quantity": 18,
+        "unit_price": "663.00",
+        "amount": "11934.00"
+      },
+      {
+        "description": "Shipping cartons, pack of 50",
+        "quantity": 13,
+        "unit_price": "63.24",
+        "amount": "822.12"
+      }
+    ],
+    "total": "13140.92"
+  },
+  "invoice-011.pdf": {
+    "vendor_name": "Garnet Catering",
+    "invoice_number": "INV-07-0010",
+    "po_number": "PO-0010",
+    "invoice_date": "2026-09-19",
+    "due_date": "2026-11-03",
+    "lines": [
+      {
+        "description": "Office chair",
+        "quantity": 2,
+        "unit_price": "192.40",
+        "amount": "384.80"
+      },
+      {
+        "description": "Cleaning service, monthly",
+        "quantity": 18,
+        "unit_price": "663.00",
+        "amount": "11934.00"
+      },
+      {
+        "description": "Shipping cartons, pack of 50",
+        "quantity": 13,
+        "unit_price": "63.24",
+        "amount": "822.12"
+      }
+    ],
+    "total": "13140.92"
+  },
+  "invoice-012.txt": {
+    "vendor_name": "Birchfield Logistics",
+    "invoice_number": "INV-02-0011",
+    "po_number": "PO-0011",
+    "invoice_date": "2026-09-26",
+    "due_date": "2026-10-26",
+    "lines": [
+      {
+        "description": "Laptop 14 inch",
+        "quantity": 15,
+        "unit_price": "1178.00",
+        "amount": "17670.00"
+      },
+      {
+        "description": "Standing desk",
+        "quantity": 4,
+        "unit_price": "540.00",
+        "amount": "2160.00"
+      },
+      {
+        "description": "Monitor 27 inch",
+        "quantity": 20,
+        "unit_price": "282.10",
+        "amount": "5642.00"
+      },
+      {
+        "description": "Software licence, annual seat",
+        "quantity": 4,
+        "unit_price": "205.20",
+        "amount": "820.80"
+      }
+    ],
+    "total": "26292.80"
+  },
+  "invoice-012.pdf": {
+    "vendor_name": "Birchfield Logistics",
+    "invoice_number": "INV-02-0011",
+    "po_number": "PO-0011",
+    "invoice_date": "2026-09-26",
+    "due_date": "2026-10-26",
+    "lines": [
+      {
+        "description": "Laptop 14 inch",
+        "quantity": 15,
+        "unit_price": "1178.00",
+        "amount": "17670.00"
+      },
+      {
+        "description": "Standing desk",
+        "quantity": 4,
+        "unit_price": "540.00",
+        "amount": "2160.00"
+      },
+      {
+        "description": "Monitor 27 inch",
+        "quantity": 20,
+        "unit_price": "282.10",
+        "amount": "5642.00"
+      },
+      {
+        "description": "Software licence, annual seat",
+        "quantity": 4,
+        "unit_price": "205.20",
+        "amount": "820.80"
+      }
+    ],
+    "total": "26292.80"
+  }
+}

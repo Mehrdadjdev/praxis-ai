@@ -1,0 +1,114 @@
+"""The language model behind one small interface.
+
+Everything that needs a model takes a `Model`. Benchmarks pass an `OllamaModel`.
+Tests pass a `ScriptedModel`, which replays fixed replies, so they need no model
+and give the same result every time.
+"""
+
+import json
+from typing import Protocol
+
+import httpx
+from pydantic import AnyHttpUrl, Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+GENERATION_OPTIONS = {"temperature": 0, "seed": 42, "num_ctx": 8192}
+
+
+class ModelError(RuntimeError):
+    """The model could not be reached or returned an unusable response."""
+
+
+class Model(Protocol):
+    name: str
+
+    def chat(
+        self,
+        messages: list[dict],
+        *,
+        schema: dict | None = None,
+        tools: list[dict] | None = None,
+    ) -> dict:
+        """Return the assistant message: `content` and, optionally, `tool_calls`.
+
+        `schema` is a JSON Schema that constrains `content`. `tools` are the
+        function definitions the model may call.
+        """
+        ...
+
+
+class ScriptedModel:
+    """Replays replies in order and records every call it receives."""
+
+    name = "scripted"
+
+    def __init__(self, replies: list[dict | str]):
+        self.replies = list(replies)
+        self.calls: list[dict] = []
+
+    def chat(
+        self,
+        messages: list[dict],
+        *,
+        schema: dict | None = None,
+        tools: list[dict] | None = None,
+    ) -> dict:
+        self.calls.append(
+            {"messages": [dict(m) for m in messages], "schema": schema, "tools": tools}
+        )
+        if not self.replies:
+            raise ModelError("The scripted model has no replies left.")
+        reply = self.replies.pop(0)
+        if isinstance(reply, str):
+            return {"role": "assistant", "content": reply}
+        if "role" in reply:
+            return reply
+        # Any other dict is shorthand for a JSON reply.
+        return {"role": "assistant", "content": json.dumps(reply)}
+
+
+class ModelSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="PRAXIS_MODEL_", env_file=".env", extra="ignore"
+    )
+
+    name: str = Field(default="qwen3:4b", min_length=1)
+    base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434")
+    timeout_seconds: float = Field(default=120, gt=0)
+
+
+class OllamaModel:
+    def __init__(self, settings: ModelSettings | None = None):
+        settings = settings or ModelSettings()
+        self.name = settings.name
+        self.client = httpx.Client(
+            base_url=str(settings.base_url), timeout=settings.timeout_seconds
+        )
+
+    def chat(
+        self,
+        messages: list[dict],
+        *,
+        schema: dict | None = None,
+        tools: list[dict] | None = None,
+    ) -> dict:
+        payload: dict = {
+            "model": self.name,
+            "messages": messages,
+            "stream": False,
+            "think": False,
+            "options": GENERATION_OPTIONS,
+        }
+        if schema is not None:
+            payload["format"] = schema
+        if tools:
+            payload["tools"] = tools
+        try:
+            response = self.client.post("api/chat", json=payload)
+            response.raise_for_status()
+            result = response.json()
+            if result.get("done_reason") == "length":
+                raise ModelError(f"{self.name} ran out of output tokens.")
+            return result["message"]
+        except (httpx.HTTPError, KeyError, ValueError) as error:
+            raise ModelError(f"{self.name}: {type(error).__name__}: {error}") from error

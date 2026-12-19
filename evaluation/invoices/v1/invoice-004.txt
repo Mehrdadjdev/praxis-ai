@@ -1,0 +1,13 @@
+TAX INVOICE INV-05-0004
+Customer: Northgate Trading Ltd
+Supplier: Elmstead Print Works
+
+Issued 2026-11-23    Payment due 2026-12-07
+Your order reference: PO-0004
+
+No | Item | Quantity | Price each | Line total
+1 | Catering, per person | 20 | 16.10 | 322.00
+2 | Ethernet cable, 5 m | 4 | 9.43 | 37.72
+3 | Printer paper, box of 5 reams | 14 | 23.28 | 325.92
+
+Amount payable: EUR 685.64

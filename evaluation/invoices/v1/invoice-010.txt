@@ -1,0 +1,14 @@
+TAX INVOICE INV-12-0009
+Customer: Northgate Trading Ltd
+Supplier: Larkspur Electrical
+
+Issued 2026-10-04    Payment due 2026-12-03
+Your order reference: PO-0009
+
+No | Item | Quantity | Price each | Line total
+1 | Standing desk | 5 | 523.80 | 2619.00
+2 | Office chair | 8 | 166.50 | 1332.00
+3 | Monitor 27 inch | 16 | 334.80 | 5356.80
+4 | Software licence, annual seat | 6 | 223.44 | 1340.64
+
+Amount payable: EUR 10648.44

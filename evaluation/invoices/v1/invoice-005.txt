@@ -1,0 +1,13 @@
+Hollis Furniture
+INVOICE
+
+Invoice number: INV-08-0005
+Invoice date:   2026-10-17
+Due date:       2026-10-31
+Purchase order: PO-0005
+Bill to:        Northgate Trading Ltd
+
+Description                       Qty  Unit price      Amount
+Cleaning service, monthly          19      650.00    12350.00
+
+Total due: 12350.00 EUR

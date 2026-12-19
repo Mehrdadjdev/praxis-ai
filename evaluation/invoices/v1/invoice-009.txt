@@ -1,0 +1,16 @@
+Cobalt Network Systems
+INVOICE
+
+Invoice number: INV-03-0008
+Invoice date:   2026-11-25
+Due date:       2027-01-24
+Purchase order: PO-0008
+Bill to:        Northgate Trading Ltd
+
+Description                       Qty  Unit price      Amount
+Network switch, 24 port            15      428.40     6426.00
+Ethernet cable, 5 m                18        8.72      156.96
+Monitor 27 inch                     5      319.30     1596.50
+Office chair                       18      181.30     3263.40
+
+Total due: 11442.86 EUR

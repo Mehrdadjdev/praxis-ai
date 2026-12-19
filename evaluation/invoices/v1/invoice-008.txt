@@ -1,0 +1,14 @@
+TAX INVOICE INV-03-0008
+Customer: Northgate Trading Ltd
+Supplier: Cobalt Network Systems
+
+Issued 2026-11-22    Payment due 2027-01-21
+Your order reference: PO-0008
+
+No | Item | Quantity | Price each | Line total
+1 | Network switch, 24 port | 15 | 428.40 | 6426.00
+2 | Ethernet cable, 5 m | 18 | 8.72 | 156.96
+3 | Monitor 27 inch | 5 | 319.30 | 1596.50
+4 | Office chair | 18 | 181.30 | 3263.40
+
+Amount payable: EUR 11442.86

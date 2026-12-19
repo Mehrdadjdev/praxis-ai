@@ -1,0 +1,15 @@
+Elmstead Print Works
+INVOICE
+
+Invoice number: INV-05-0007
+Invoice date:   2026-08-27
+Due date:       2026-09-10
+Purchase order: PO-0007
+Bill to:        Northgate Trading Ltd
+
+Description                       Qty  Unit price      Amount
+Laptop 14 inch                      6     1351.60     8109.60
+Ethernet cable, 5 m                 4        9.34       37.36
+Toner cartridge                     2       75.84      151.68
+
+Total due: 8298.64 EUR

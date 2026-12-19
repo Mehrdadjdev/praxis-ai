@@ -2,7 +2,7 @@
 
 Praxis AI is an accounts-payable operations agent. It reads invoices, queries a business database, calls tools, writes reports and asks a person to approve every action that changes data.
 
-**Status: Phase 1 complete.** The backend, the database and the synthetic data exist. The diagram shows the intended design, and [the progress log](docs/PROGRESS.md) records what is built and verified.
+**Status: Phase 2 complete.** The database, the synthetic data and validated invoice extraction exist. The diagram shows the intended design, and [the progress log](docs/PROGRESS.md) records what is built and verified.
 
 [Roadmap](docs/ROADMAP.md) · [Progress](docs/PROGRESS.md) · [Engineering guide](AGENTS.md)
 
@@ -46,7 +46,11 @@ uv run pytest -q
 uv run fastapi dev src/praxis_ai/main.py
 ```
 
-PostgreSQL listens on `127.0.0.1:5433`.
+PostgreSQL listens on `127.0.0.1:5433`. The tests need no model. The extraction benchmark needs [Ollama](https://ollama.com) with the named model:
+
+```sh
+uv run python -m praxis_ai.extraction_eval --model qwen3:4b
+```
 
 ## Planned stack
 

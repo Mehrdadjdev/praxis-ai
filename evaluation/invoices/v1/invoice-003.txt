@@ -1,0 +1,15 @@
+Kestrel Packaging
+INVOICE
+
+Invoice number: INV-11-0003
+Invoice date:   2026-09-19
+Due date:       2026-10-03
+Purchase order: PO-0003
+Bill to:        Northgate Trading Ltd
+
+Description                       Qty  Unit price      Amount
+Ethernet cable, 5 m                12        8.81      105.72
+Shipping cartons, pack of 50        8       58.90      471.20
+Catering, per person                8       16.10      128.80
+
+Total due: 705.72 EUR

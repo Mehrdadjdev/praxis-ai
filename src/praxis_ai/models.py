@@ -1,7 +1,16 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, ForeignKey, MetaData, Numeric, String
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    MetaData,
+    Numeric,
+    String,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 VENDOR_STATUSES = ("active", "on_hold", "blocked")
@@ -103,3 +112,23 @@ class Payment(Base):
     invoice_id: Mapped[int] = mapped_column(ForeignKey("invoices.id"), index=True)
     paid_on: Mapped[date]
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+
+
+class InvoiceExtraction(Base):
+    """What a model read from one invoice document, after every check passed.
+
+    This is a staging record. It becomes an invoice only through an approved action.
+    """
+
+    __tablename__ = "invoice_extractions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source_name: Mapped[str] = mapped_column(String(200))
+    source_sha256: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(100))
+    attempts: Mapped[int]
+    payload: Mapped[dict] = mapped_column(JSONB)
+    locations: Mapped[dict] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

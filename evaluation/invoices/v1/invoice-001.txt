@@ -1,0 +1,16 @@
+Juniper Facilities
+INVOICE
+
+Invoice number: INV-10-0001
+Invoice date:   2026-11-19
+Due date:       2026-12-03
+Purchase order: PO-0001
+Bill to:        Northgate Trading Ltd
+
+Description                       Qty  Unit price      Amount
+Laptop 14 inch                      5     1227.60     6138.00
+Standing desk                      14      507.60     7106.40
+Catering, per person               18       16.28      293.04
+Cleaning service, monthly          19      643.50    12226.50
+
+Total due: 25763.94 EUR

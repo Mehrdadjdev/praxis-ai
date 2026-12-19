@@ -1,0 +1,15 @@
+Garnet Catering
+INVOICE
+
+Invoice number: INV-07-0010
+Invoice date:   2026-09-19
+Due date:       2026-11-03
+Purchase order: PO-0010
+Bill to:        Northgate Trading Ltd
+
+Description                       Qty  Unit price      Amount
+Office chair                        2      192.40      384.80
+Cleaning service, monthly          18      663.00    11934.00
+Shipping cartons, pack of 50       13       63.24      822.12
+
+Total due: 13140.92 EUR
