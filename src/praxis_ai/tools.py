@@ -183,7 +183,7 @@ def run_sql(connection: Connection, arguments: RunSql) -> dict:
         except DBAPIError as error:
             repaired = _repair(query, error)
             if repaired is None:
-                raise
+                raise ToolError(_explain(query, error)) from error
             # The repaired query passes the same checks as any other.
             query, note = guard_select(repaired[0]), repaired[1]
             notes.append(note)
@@ -206,11 +206,29 @@ def run_sql(connection: Connection, arguments: RunSql) -> dict:
     return answer
 
 
+WRAP = "SELECT * FROM ("
+
+
 def _limited(connection: Connection, query: str):
     # One extra row tells us whether the result was cut off.
-    return connection.execute(
-        text(f"SELECT * FROM ({query}) AS guarded LIMIT {ROW_LIMIT + 1}")
-    )
+    return connection.execute(text(f"{WRAP}{query}) AS guarded LIMIT {ROW_LIMIT + 1}"))
+
+
+def _explain(query: str, error: DBAPIError) -> str:
+    """PostgreSQL's message, its hint, and the place in the query it points at."""
+    diagnostics = getattr(error.orig, "diag", None)
+    reason = str(error.orig).strip().splitlines()[0]
+    message = f"The database rejected the query: {reason}"
+    if hint := getattr(diagnostics, "message_hint", None):
+        message += f" Hint: {hint}"
+    if position := getattr(diagnostics, "statement_position", None):
+        at = int(position) - 1 - len(WRAP)
+        if 0 <= at < len(query):
+            message += (
+                f" The error is at >>> in: {query[max(0, at - 40) : at]}"
+                f">>>{query[at : at + 40]}"
+            )
+    return message
 
 
 def _repair(query: str, error: DBAPIError) -> tuple[str, str] | None:
@@ -691,9 +709,4 @@ class Toolbox:
             return arguments, {"error": str(error)}
         except DBAPIError as error:
             reason = str(error.orig).strip().splitlines()[0]
-            # PostgreSQL often says how to put it right. Pass that on.
-            hint = getattr(getattr(error.orig, "diag", None), "message_hint", None)
-            return arguments, {
-                "error": f"The database rejected the query: {reason}"
-                + (f" Hint: {hint}" if hint else "")
-            }
+            return arguments, {"error": f"The database rejected the query: {reason}"}

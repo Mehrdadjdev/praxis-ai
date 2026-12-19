@@ -389,6 +389,13 @@ def test_a_select_list_name_in_having_is_read_as_its_expression(toolbox):
 
 
 def test_a_rejected_query_comes_back_with_postgresqls_hint(toolbox):
+    # A syntax error comes back with the place it is at.
+    broken = toolbox.call(
+        "run_sql", {"query": "SELECT (total - coalesce(1) AS due) FROM invoices"}
+    )
+    assert 'syntax error at or near "AS"' in broken["error"]
+    assert "COALESCE(1) >>>AS due" in broken["error"]
+
     # PostgreSQL's own hint is passed on.
     misspelt = toolbox.call("run_sql", {"query": "SELECT totl FROM invoices"})
     assert 'column "totl" does not exist' in misspelt["error"]
