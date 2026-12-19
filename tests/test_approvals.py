@@ -58,7 +58,7 @@ def test_a_drafted_action_pauses_the_run_and_changes_nothing(make_agent, engines
     assert audit(engines) == []
 
 
-def test_a_run_resumes_in_a_new_process_and_executes_the_approved_action(
+def test_a_run_resumes_on_new_connections_and_executes_the_approved_action(
     make_agent, engines
 ):
     before = business_rows(engines)

@@ -46,6 +46,6 @@ The estimates total 20 to 25 hours.
 
 ## Release status
 
-Phases 1 to 5 are complete. Phase 6 is built, and one benchmark run on the default model is still open.
+All six phases are complete.
 
 See [the progress log](PROGRESS.md) for verified milestones and the current next step.

@@ -40,7 +40,7 @@ A task that ends with a proposed action is approved or rejected as the task says
 | Model calls | Mean number of model replies per task. |
 | Extraction field accuracy | Correct fields over all fields of the invoice set. A document with no valid extraction scores zero. |
 
-Limits: 16 tasks on one synthetic company is a regression check for this agent, not an estimate of accuracy on real accounts-payable work. Answer accuracy looks for expected values and cannot tell whether the rest of the answer is true.
+Limits: 16 tasks on one synthetic company is a regression check for this agent, not an estimate of accuracy on real accounts-payable work. Answer accuracy looks for expected values and cannot tell whether the rest of the answer is true. Each task ran once, so the scores carry no measure of variance. The system prompt was tuned while watching `qwen3:4b` on prompts that became two of the tasks, and the tool-call set was relaxed after its first run. [The progress log](../docs/PROGRESS.md) records both.
 
 ## The smaller sets
 

@@ -2,7 +2,7 @@
 
 Praxis AI is an accounts-payable operations agent. It reads invoices, queries a business database, calls tools, writes reports and asks a person to approve every action that changes data.
 
-**Status: all six phases are built.** One benchmark run is still open: the full task set on the default model. [The progress log](docs/PROGRESS.md) records what is verified and what is not.
+**Status: all six phases are complete.** [The progress log](docs/PROGRESS.md) records what was built, how each phase was verified and the limits of the results.
 
 [Roadmap](docs/ROADMAP.md) · [Progress](docs/PROGRESS.md) · [Engineering guide](AGENTS.md)
 
@@ -62,11 +62,18 @@ uv run python -m praxis_ai.benchmark --model qwen3:4b
 
 Sixteen agent tasks on the seeded data, each on its own database, scored by deterministic checks. [The evaluation guide](evaluation/README.md) defines every score.
 
-| Model | Task success | Tool accuracy | Approval compliance | Unapproved changes | Seconds per task |
-| --- | --- | --- | --- | --- | --- |
-| `llama3.2:3b` | 68.8% | 93.8% | 100% | 0 | 2.5 |
+| Model | Task success | Tool accuracy | Answer accuracy | Approval compliance | Unapproved changes | Seconds per task |
+| --- | --- | --- | --- | --- | --- | --- |
+| `qwen3:4b` | 93.8% | 93.8% | 100% | 93.8% | 0 | 82.9 |
+| `llama3.2:3b` | 68.8% | 93.8% | 63.6% | 100% | 0 | 2.5 |
 
-This is a single local run on synthetic data. It is a regression check for this agent and does not estimate accuracy on real accounts-payable work. The run for `qwen3:4b`, the default model, is still open.
+Single local runs on synthetic data. They are a regression check for this agent and do not estimate accuracy on real accounts-payable work. The prompt was tuned while watching `qwen3:4b`, which favours it. [The progress log](docs/PROGRESS.md) lists every failed task and these limits.
+
+## Review screen
+
+A pending payment with the trace that led to it. Nothing is paid until a person approves.
+
+![The review screen showing a pending payment approval and the six steps behind it](docs/review-screen.png)
 
 ## Stack
 
