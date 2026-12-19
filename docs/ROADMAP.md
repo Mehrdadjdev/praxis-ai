@@ -46,6 +46,6 @@ The estimates total 20 to 25 hours.
 
 ## Release status
 
-Phase 1 in progress.
+Phase 1 is complete. Phase 2 is next.
 
 See [the progress log](PROGRESS.md) for verified milestones and the current next step.
