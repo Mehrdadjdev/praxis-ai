@@ -13,6 +13,7 @@ CALLS = {
     "get_invoice": {"invoice_id": 1},
     "get_purchase_order": {"po_number": "PO-0001"},
     "three_way_match": {"invoice_id": 2},
+    "build_report": {"kind": "exceptions"},
     "draft_payment_approval": {"invoice_id": 5},
     "draft_invoice_hold": {"invoice_id": 2, "reason": "Price differs from order"},
     "draft_vendor_status_change": {

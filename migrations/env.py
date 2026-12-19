@@ -6,6 +6,11 @@ from praxis_ai.models import Base
 target_metadata = Base.metadata
 
 
+def include_name(name, type_, parent_names) -> bool:
+    """Leave LangGraph's checkpoint tables alone. It manages them itself."""
+    return not (type_ == "table" and name.startswith("checkpoint"))
+
+
 def run_migrations_offline() -> None:
     context.configure(
         dialect_name="postgresql", literal_binds=True, target_metadata=target_metadata
@@ -23,7 +28,11 @@ def run_migrations_online() -> None:
     )
     try:
         with engine.connect() as connection:
-            context.configure(connection=connection, target_metadata=target_metadata)
+            context.configure(
+                connection=connection,
+                target_metadata=target_metadata,
+                include_name=include_name,
+            )
             with context.begin_transaction():
                 context.run_migrations()
     finally:

@@ -24,13 +24,10 @@ class DatabaseSettings(BaseSettings):
     readonly_password: SecretStr = Field(min_length=1)
 
 
-def create_database_engine(
-    settings: DatabaseSettings,
-    role: Role = "app",
-    database: str | None = None,
-    **engine_options,
-) -> Engine:
-    """Connect as one of three roles.
+def database_url(
+    settings: DatabaseSettings, role: Role = "app", database: str | None = None
+) -> URL:
+    """The address of the database for one of three roles.
 
     owner runs migrations and seeds data, app is what the API uses, and readonly
     is the only role the model's SQL tool ever gets.
@@ -40,7 +37,7 @@ def create_database_engine(
         "app": (APP_ROLE, settings.app_password),
         "readonly": (READONLY_ROLE, settings.readonly_password),
     }[role]
-    url = URL.create(
+    return URL.create(
         "postgresql+psycopg",
         username=username,
         password=password.get_secret_value(),
@@ -48,4 +45,40 @@ def create_database_engine(
         port=settings.port,
         database=database or settings.db,
     )
-    return create_engine(url, **engine_options)
+
+
+def create_database_engine(
+    settings: DatabaseSettings,
+    role: Role = "app",
+    database: str | None = None,
+    **engine_options,
+) -> Engine:
+    return create_engine(database_url(settings, role, database), **engine_options)
+
+
+def connection_string(
+    settings: DatabaseSettings, role: Role = "app", database: str | None = None
+) -> str:
+    """The same address in the form psycopg and LangGraph take."""
+    url = database_url(settings, role, database).set(drivername="postgresql")
+    return url.render_as_string(hide_password=False)
+
+
+def create_checkpoint_tables(
+    settings: DatabaseSettings, database: str | None = None
+) -> None:
+    """Create the tables LangGraph keeps workflow state in. Safe to run again.
+
+    Runs as the owner, because the application role cannot create tables.
+    """
+    from langgraph.checkpoint.postgres import PostgresSaver
+
+    with PostgresSaver.from_conn_string(
+        connection_string(settings, "owner", database)
+    ) as saver:
+        saver.setup()
+
+
+if __name__ == "__main__":
+    create_checkpoint_tables(DatabaseSettings())
+    print("Checkpoint tables are ready.")

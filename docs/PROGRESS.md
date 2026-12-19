@@ -1,5 +1,67 @@
 # Praxis AI progress
 
+## 2026-12-19 · Phase 4 complete
+
+### Completed and verified
+
+- `src/praxis_ai/agent.py` is a LangGraph `StateGraph` with two nodes. `model` asks the model for the next step. `tools` runs the tool calls it asked for and hands the results back. The loop ends when the model answers without a tool call.
+- The agent counts model calls and ends a run as `budget_exhausted` after 8. A failing tool returns `{"error": reason}`, which the model reads before its next step.
+- LangGraph saves the state to PostgreSQL after every node through `PostgresSaver`. `uv run python -m praxis_ai.db` creates its tables as the owner.
+- Every model reply and tool call is written to `run_steps` as it happens, with arguments and result. `runs` holds the task, model, status and answer.
+- `src/praxis_ai/reports.py` builds the spend, ageing and exceptions reports. Each figure carries the SQL that produced it. `build_report` is the eighth tool, and `GET /reports/{kind}` serves the same reports.
+- `POST /runs` starts a run and `GET /runs/{id}` returns it with its steps. `uv run python -m praxis_ai.agent "task"` does the same from the command line.
+- `run_sql` now refuses `CURRENT_DATE` and `now()` and tells the model to write `DATE '2026-12-01'`. The data's date is fixed, and the server's clock would count more invoices as overdue than were planted.
+
+### Tool-call probe
+
+Dataset `evaluation/tool_calls/v1.json`: 16 prompts, one model reply each, no tool is run. Ollama 0.40.19, temperature 0, seed 42. Results are in `evaluation/results/`.
+
+| Model | Valid calls | Right tool | Right arguments | Seconds per call |
+| --- | --- | --- | --- | --- |
+| `qwen3:4b` | 100% | 93.8% | 92.3% | 29.6 |
+| `llama3.2:3b` | 100% | 93.8% | 100% | 2.1 |
+
+Each model missed one case, and both misses are defensible first steps: `get_invoice` before a hold, and `build_report` for the highest-spending vendor. The probe does not separate the models.
+
+### Real runs on the seeded data
+
+Task: "Which overdue invoice has the largest total, who is the vendor, and does that invoice pass the three-way match?"
+
+| Model | Tool calls | Result | Time |
+| --- | --- | --- | --- |
+| `llama3.2:3b` | `run_sql` | Right invoice and vendor. It then stated that the invoice passes the match without calling `three_way_match`. | 5 s |
+| `qwen3:4b` | `run_sql`, `three_way_match` | Right invoice, vendor and match result, each from a tool. | 71 s |
+
+A second task asked `qwen3:4b` to also look up the purchase order. It made three tool calls and completed in 3 min 55 s. Its answer gave the total as 34,068.80 where the tool had returned 34006.80. The steps are right and the final sentence miscopied a number. This is why reports are computed by code, and why Phase 6 checks answers against expected values.
+
+### Decisions
+
+- **Plain `StateGraph`, plain dict messages.** The prebuilt agent needs a LangChain chat model. The project's own `Model` interface stays the only thing a model has to implement.
+- **Steps go to a table, state goes to the checkpointer.** `run_steps` is what a reviewer reads. The checkpoint is what LangGraph needs to continue a run. A step is written once: a repeated write of the same step number is ignored.
+- **The budget is the agent's own counter.** The run ends with a stored status. LangGraph's recursion limit is set above it and never applies first.
+- **Code computes report figures.** The model can ask for a report and describe it. It never types a figure into one.
+- **`qwen3:4b` is the default model.** In the multi-step run it used a tool for every claim and `llama3.2:3b` did not. It is about fifteen times slower. The Phase 6 benchmark compares both on the full task set.
+- **Reasoning models reason only on tool calls.** `qwen3:4b` reasons before a tool call whatever it is told, and with reasoning switched off that text ends up in the answer. The client asks Ollama whether the model can reason and, if so, requests it for tool calls, which moves the reasoning to its own field.
+
+### Verification results
+
+| Command | Result |
+| --- | --- |
+| `uv run pytest -q -W error` | 83 passed with warnings treated as errors. |
+| `uv run ruff check .` and `uv run ruff format --check .` | Passed. |
+| `uv run alembic check` | No new upgrade operations. LangGraph's checkpoint tables are ignored. |
+| `uv run python -m praxis_ai.tool_call_eval --model qwen3:4b` and `--model llama3.2:3b` | The probe table above. |
+
+Phase 4 acceptance check:
+
+- **Three tool calls with a stored trajectory.** `test_three_tool_calls_complete_with_the_trajectory_stored` reads the three tool steps, their arguments and results back from `run_steps`. The second real run above did the same with `qwen3:4b`.
+- **Step budget.** `test_a_looping_run_stops_at_the_budget` ends as `budget_exhausted` after exactly 4 model calls with the budget set to 4.
+- **Report figures.** `test_each_report_figure_matches_its_recorded_query` runs every figure's recorded query again through the guarded SQL tool and compares, for all three reports.
+
+### Next step
+
+Start Phase 5: pause the run when a tool drafts an action, store the approval, and execute an approved action exactly once with an audit record.
+
 ## 2026-12-19 · Phase 3 complete
 
 ### Completed and verified
@@ -33,10 +95,6 @@ Phase 3 acceptance check:
 - **Bounding results.** `test_sql_tool_bounds_an_unbounded_result` returns 50 of 100 invoice lines with `truncated` set. `test_sql_tool_stops_a_slow_query` shows the statement timeout.
 - **MCP.** `test_mcp_client_lists_the_tools_and_calls_each_one` starts the server as a subprocess, lists seven tools and completes one call to each over standard input and output.
 
-### Next step
-
-Start Phase 4: the LangGraph workflow that calls these tools within a step budget and stores its trajectory.
-
 ## 2026-12-19 · Phase 2 complete
 
 ### Completed and verified
@@ -63,7 +121,7 @@ Limits: the documents are clean, machine-written text in two layouts with ISO da
 - **Grounding is done by code.** The model returns values only. Code finds each value in the document and records its line. A value that is not in the document is treated as invented and rejected. This asks less of a small model than returning positions, and it cannot be faked.
 - **An extraction is a staging record.** `invoice_extractions` holds what a document says. It becomes a row in `invoices` only through an approved action, which Phase 5 adds.
 - **Amounts are stored with two decimal places.** A model reply of `1439.1` is accepted and stored as `1439.10`.
-- **The model choice stays open.** Both candidates extract perfectly, so extraction does not decide it. Tool calling on the real tools decides it in Phases 3 and 4. `qwen3:4b` stays the default until then.
+- **The model choice stays open.** Both candidates extract perfectly, so extraction does not decide it. Tool calling on the real tools decides it in Phase 4. `qwen3:4b` stays the default until then.
 
 ### Verification results
 
@@ -146,5 +204,5 @@ Phase 1 acceptance check:
 
 ### Open questions
 
-- Which local model handles tool calls and schema-constrained output reliably enough on the development Mac. Decide in Phase 2 with a small measured comparison.
+- Which local model handles tool calls and schema-constrained output reliably enough on the development Mac. Phase 2 measured extraction and Phase 4 measured tool calls. The Phase 6 benchmark settles it.
 - Whether the review screen in Phase 6 reuses the React and TypeScript setup from Atlas AI or stays a single server-rendered page.

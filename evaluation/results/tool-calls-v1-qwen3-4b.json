@@ -1,0 +1,22 @@
+{
+  "dataset": "evaluation/tool_calls/v1.json",
+  "model": "qwen3:4b",
+  "cases": 16,
+  "valid_call_rate": 1.0,
+  "tool_accuracy": 0.9375,
+  "argument_accuracy": 0.9231,
+  "mean_seconds_per_call": 29.57,
+  "misses": [
+    {
+      "prompt": "Hold invoice 9, it looks like a duplicate.",
+      "expected": [
+        "three_way_match",
+        "draft_invoice_hold"
+      ],
+      "got": "get_invoice",
+      "arguments": {
+        "invoice_id": 9
+      }
+    }
+  ]
+}

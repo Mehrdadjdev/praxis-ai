@@ -9,7 +9,14 @@ from pydantic import ValidationError
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError
 
-from praxis_ai.db import DatabaseSettings, create_database_engine
+from praxis_ai.agent import Agent, open_agent
+from praxis_ai.db import (
+    DatabaseSettings,
+    create_checkpoint_tables,
+    create_database_engine,
+)
+from praxis_ai.llm import ScriptedModel
+from praxis_ai.seed import generate, load
 
 # CI sets this so that a missing database fails the run instead of skipping tests.
 POSTGRES_REQUIRED = os.environ.get("PRAXIS_TEST_POSTGRES") == "1"
@@ -65,3 +72,37 @@ def engines(settings: DatabaseSettings, database: str) -> Iterator[dict[str, Eng
     yield engines
     for engine in engines.values():
         engine.dispose()
+
+
+def tool_call(name: str, **arguments) -> dict:
+    """A model reply that asks for one tool, in the shape Ollama returns."""
+    return {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [{"function": {"name": name, "arguments": arguments}}],
+    }
+
+
+@pytest.fixture
+def seeded(settings: DatabaseSettings, database: str, engines) -> str:
+    """The test database with seed data and LangGraph's checkpoint tables."""
+    with engines["owner"].begin() as connection:
+        load(connection, generate())
+    create_checkpoint_tables(settings, database)
+    return database
+
+
+@pytest.fixture
+def make_agent(settings: DatabaseSettings, seeded: str):
+    """Build an agent around a list of scripted replies. Each call opens new
+    connections, as a restarted process would."""
+    opened = []
+
+    def make(replies: list, **options) -> Agent:
+        context = open_agent(ScriptedModel(replies), settings, seeded, **options)
+        opened.append(context)
+        return context.__enter__()
+
+    yield make
+    for context in reversed(opened):
+        context.__exit__(None, None, None)

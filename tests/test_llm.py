@@ -1,0 +1,81 @@
+import json
+
+import httpx
+import pytest
+
+from praxis_ai.llm import ModelError, ModelSettings, OllamaModel, ScriptedModel
+
+TOOLS = [{"type": "function", "function": {"name": "get_invoice", "parameters": {}}}]
+MESSAGES = [{"role": "user", "content": "Hello"}]
+
+
+def ollama(capabilities: list[str], reply: dict | None = None, status: int = 200):
+    """An OllamaModel whose HTTP calls are answered here and recorded."""
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        requests.append((request.url.path, body))
+        if request.url.path == "/api/show":
+            return httpx.Response(200, json={"capabilities": capabilities})
+        return httpx.Response(
+            status, json=reply or {"message": {"role": "assistant", "content": "Hi"}}
+        )
+
+    model = OllamaModel(
+        ModelSettings(name="test-model"), transport=httpx.MockTransport(handler)
+    )
+    return model, requests
+
+
+def test_schema_is_sent_as_the_reply_format_without_reasoning():
+    model, requests = ollama(["completion", "thinking"])
+
+    reply = model.chat(MESSAGES, schema={"type": "object"})
+
+    assert reply == {"role": "assistant", "content": "Hi"}
+    path, body = requests[-1]
+    assert path == "/api/chat"
+    assert body["format"] == {"type": "object"}
+    assert body["think"] is False
+    assert body["options"]["temperature"] == 0
+    assert "tools" not in body
+
+
+@pytest.mark.parametrize(
+    "capabilities, think", [(["tools", "thinking"], True), (["tools"], False)]
+)
+def test_tool_calls_keep_reasoning_out_of_the_content(capabilities, think):
+    model, requests = ollama(capabilities)
+
+    model.chat(MESSAGES, tools=TOOLS)
+    model.chat(MESSAGES, tools=TOOLS)
+
+    chats = [body for path, body in requests if path == "/api/chat"]
+    assert [body["think"] for body in chats] == [think, think]
+    assert chats[0]["tools"] == TOOLS
+    # The capability is asked for once and remembered.
+    assert [path for path, _ in requests].count("/api/show") == 1
+
+
+def test_http_errors_and_cut_off_replies_become_model_errors():
+    failing, _ = ollama([], status=500)
+    cut_off, _ = ollama([], reply={"done_reason": "length", "message": {}})
+
+    with pytest.raises(ModelError, match="test-model"):
+        failing.chat(MESSAGES)
+    with pytest.raises(ModelError, match="ran out of output tokens"):
+        cut_off.chat(MESSAGES)
+
+
+def test_scripted_model_replays_replies_and_records_calls():
+    model = ScriptedModel(["text", {"total": "1.00"}, {"role": "assistant", "x": 1}])
+
+    assert model.chat(MESSAGES)["content"] == "text"
+    assert json.loads(model.chat(MESSAGES, schema={"a": 1})["content"]) == {
+        "total": "1.00"
+    }
+    assert model.chat(MESSAGES, tools=TOOLS) == {"role": "assistant", "x": 1}
+    assert [call["schema"] for call in model.calls] == [None, {"a": 1}, None]
+    with pytest.raises(ModelError, match="no replies left"):
+        model.chat(MESSAGES)

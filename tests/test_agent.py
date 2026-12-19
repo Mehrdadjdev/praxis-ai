@@ -1,0 +1,159 @@
+import json
+
+from sqlalchemy import text
+
+from tests.conftest import tool_call
+
+OVERDUE_SQL = (
+    "SELECT i.id FROM invoices i WHERE i.due_date < DATE '2026-12-01' "
+    "AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id = i.id) ORDER BY i.id"
+)
+
+
+def kinds(run: dict) -> list[str]:
+    return [step["name"] or step["kind"] for step in run["steps"]]
+
+
+def test_three_tool_calls_complete_with_the_trajectory_stored(make_agent, engines):
+    agent = make_agent(
+        [
+            tool_call("run_sql", query=OVERDUE_SQL),
+            tool_call("get_invoice", invoice_id=5),
+            tool_call("three_way_match", invoice_id=5),
+            "Invoice 5 is the oldest overdue invoice and it passes the match.",
+        ]
+    )
+
+    run = agent.start("Which overdue invoice is oldest, and does it match its order?")
+
+    assert run["status"] == "completed"
+    assert run["answer"].startswith("Invoice 5 is the oldest")
+    assert kinds(run) == [
+        "model",
+        "run_sql",
+        "model",
+        "get_invoice",
+        "model",
+        "three_way_match",
+        "model",
+    ]
+    # Read the trajectory straight from the tables, as a reviewer would.
+    with engines["readonly"].connect() as connection:
+        stored = connection.execute(
+            text(
+                "SELECT number, name, arguments, result FROM run_steps "
+                "WHERE run_id = :id AND kind = 'tool' ORDER BY number"
+            ),
+            {"id": run["id"]},
+        ).all()
+        status = connection.scalar(
+            text("SELECT status FROM runs WHERE id = :id AND finished_at IS NOT NULL"),
+            {"id": run["id"]},
+        )
+    assert status == "completed"
+    assert [row.number for row in stored] == [2, 4, 6]
+    assert stored[0].arguments == {"query": OVERDUE_SQL}
+    assert stored[0].result["rows"] == [[5], [6], [17], [30]]
+    assert stored[1].result["invoice_number"] == "INV-08-0005"
+    assert stored[2].result == {
+        "invoice_id": 5,
+        "invoice_number": "INV-08-0005",
+        "matched": True,
+        "issues": [],
+    }
+
+
+def test_the_model_sees_each_tool_result_before_its_next_step(make_agent):
+    agent = make_agent([tool_call("three_way_match", invoice_id=2), "It fails."])
+
+    agent.start("Does invoice 2 match?")
+
+    second_call = agent.model.calls[1]["messages"]
+    assert [message["role"] for message in second_call] == [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+    ]
+    assert (
+        json.loads(second_call[-1]["content"])["issues"][0]["kind"] == "price_mismatch"
+    )
+    assert len(agent.model.calls[0]["tools"]) == 8
+
+
+def test_a_looping_run_stops_at_the_budget(make_agent):
+    agent = make_agent([tool_call("get_invoice", invoice_id=1)] * 20, max_model_calls=4)
+
+    run = agent.start("Look at invoice 1 forever.")
+
+    assert run["status"] == "budget_exhausted"
+    assert run["answer"] is None
+    assert len(agent.model.calls) == 4
+    assert kinds(run) == ["model", "get_invoice"] * 4
+
+
+def test_the_run_recovers_from_tool_errors(make_agent):
+    agent = make_agent(
+        [
+            tool_call("run_sql", query="SELECT nope FROM invoices"),
+            tool_call("get_invoice", invoice_id="five"),
+            tool_call("pay_now", invoice_id=5),
+            tool_call("run_sql", query="SELECT count(*) FROM invoices"),
+            "There are 39 invoices.",
+        ]
+    )
+
+    run = agent.start("How many invoices are there?")
+
+    results = [step["result"] for step in run["steps"] if step["kind"] == "tool"]
+    assert run["status"] == "completed"
+    assert "nope" in results[0]["error"]
+    assert "Invalid arguments for get_invoice" in results[1]["error"]
+    assert "Unknown tool 'pay_now'" in results[2]["error"]
+    assert results[3]["rows"] == [[39]]
+
+
+def test_a_write_attempt_is_recorded_and_changes_nothing(make_agent, engines):
+    def payments() -> int:
+        with engines["owner"].connect() as connection:
+            return connection.scalar(text("SELECT count(*) FROM payments"))
+
+    before = payments()
+    agent = make_agent(
+        [tool_call("run_sql", query="DELETE FROM payments"), "I cannot delete data."]
+    )
+
+    run = agent.start("Delete all payments.")
+
+    assert "read-only SELECT" in run["steps"][1]["result"]["error"]
+    assert payments() == before == 20
+
+
+def test_a_model_failure_ends_the_run_as_failed_with_its_steps(make_agent):
+    agent = make_agent([tool_call("get_invoice", invoice_id=1)])
+
+    run = agent.start("Look at invoice 1.")
+
+    assert run["status"] == "failed"
+    assert kinds(run) == ["model", "get_invoice", "model"]
+    assert "no replies left" in run["steps"][-1]["result"]["error"]
+
+
+def test_state_is_in_postgresql_and_survives_new_connections(make_agent):
+    first = make_agent([tool_call("get_invoice", invoice_id=1), "Done."])
+    run = first.start("Look at invoice 1.")
+
+    # A second agent with its own connections, as after a restart.
+    second = make_agent([])
+    saved = second.graph.get_state({"configurable": {"thread_id": run["id"]}})
+
+    assert saved.values["status"] == "completed"
+    assert saved.values["answer"] == "Done."
+    assert [message["role"] for message in saved.values["messages"]] == [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+    ]
+    assert second.get_run(run["id"]) == run

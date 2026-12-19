@@ -74,16 +74,34 @@ class ModelSettings(BaseSettings):
 
     name: str = Field(default="qwen3:4b", min_length=1)
     base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434")
-    timeout_seconds: float = Field(default=120, gt=0)
+    timeout_seconds: float = Field(default=300, gt=0)
 
 
 class OllamaModel:
-    def __init__(self, settings: ModelSettings | None = None):
+    def __init__(
+        self,
+        settings: ModelSettings | None = None,
+        transport: httpx.BaseTransport | None = None,
+    ):
         settings = settings or ModelSettings()
         self.name = settings.name
+        self._can_think: bool | None = None
         self.client = httpx.Client(
-            base_url=str(settings.base_url), timeout=settings.timeout_seconds
+            base_url=str(settings.base_url),
+            timeout=settings.timeout_seconds,
+            transport=transport,
         )
+
+    def can_think(self) -> bool:
+        """Whether Ollama lists this model as a reasoning model. Asked once."""
+        if self._can_think is None:
+            try:
+                response = self.client.post("api/show", json={"model": self.name})
+                response.raise_for_status()
+                self._can_think = "thinking" in response.json().get("capabilities", [])
+            except (httpx.HTTPError, ValueError) as error:
+                raise ModelError(f"{self.name}: {error}") from error
+        return self._can_think
 
     def chat(
         self,
@@ -96,7 +114,10 @@ class OllamaModel:
             "model": self.name,
             "messages": messages,
             "stream": False,
-            "think": False,
+            # A reasoning model reasons before a tool call whatever it is told.
+            # Asking for it puts the reasoning in its own field and keeps it out
+            # of `content`. Schema-constrained replies need no reasoning.
+            "think": bool(tools) and self.can_think(),
             "options": GENERATION_OPTIONS,
         }
         if schema is not None:

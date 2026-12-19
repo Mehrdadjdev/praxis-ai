@@ -1,0 +1,21 @@
+{
+  "dataset": "evaluation/tool_calls/v1.json",
+  "model": "llama3.2:3b",
+  "cases": 16,
+  "valid_call_rate": 1.0,
+  "tool_accuracy": 0.9375,
+  "argument_accuracy": 1.0,
+  "mean_seconds_per_call": 2.12,
+  "misses": [
+    {
+      "prompt": "Which vendor has the highest total invoiced amount?",
+      "expected": [
+        "run_sql"
+      ],
+      "got": "build_report",
+      "arguments": {
+        "kind": "spend"
+      }
+    }
+  ]
+}

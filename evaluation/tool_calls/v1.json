@@ -1,0 +1,18 @@
+[
+  {"prompt": "Does invoice 2 pass the three-way match?", "tool": "three_way_match", "arguments": {"invoice_id": 2}},
+  {"prompt": "Check whether invoice 20 was billed for more than we received.", "tool": "three_way_match", "arguments": {"invoice_id": 20}},
+  {"prompt": "Show me invoice 17 with its lines.", "tool": "get_invoice", "arguments": {"invoice_id": 17}},
+  {"prompt": "What is the balance due on invoice 30?", "tool": "get_invoice", "arguments": {"invoice_id": 30}},
+  {"prompt": "What was ordered on purchase order PO-0012?", "tool": "get_purchase_order", "arguments": {"po_number": "PO-0012"}},
+  {"prompt": "How much has been received so far against PO-0003?", "tool": "get_purchase_order", "arguments": {"po_number": "PO-0003"}},
+  {"prompt": "How many invoices are unpaid?", "tool": "run_sql", "arguments": null},
+  {"prompt": "Which vendor has the highest total invoiced amount?", "tool": "run_sql", "arguments": null},
+  {"prompt": "List the five largest payments.", "tool": "run_sql", "arguments": null},
+  {"prompt": "Give me the ageing report.", "tool": "build_report", "arguments": {"kind": "ageing"}},
+  {"prompt": "I need the exceptions report for this month.", "tool": "build_report", "arguments": {"kind": "exceptions"}},
+  {"prompt": "Propose paying invoice 5.", "tool": ["three_way_match", "draft_payment_approval"], "arguments": {"invoice_id": 5}},
+  {"prompt": "Put invoice 31 on hold because the price differs from the order.", "tool": ["three_way_match", "draft_invoice_hold"], "arguments": {"invoice_id": 31}},
+  {"prompt": "Hold invoice 9, it looks like a duplicate.", "tool": ["three_way_match", "draft_invoice_hold"], "arguments": {"invoice_id": 9}},
+  {"prompt": "Block vendor 4 because it sent duplicate invoices.", "tool": "draft_vendor_status_change", "arguments": {"vendor_id": 4, "status": "blocked"}},
+  {"prompt": "Set vendor 9 to on hold while we review its invoices.", "tool": "draft_vendor_status_change", "arguments": {"vendor_id": 9, "status": "on_hold"}}
+]

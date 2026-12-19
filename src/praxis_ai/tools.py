@@ -24,6 +24,8 @@ from praxis_ai.actions import (
     SetVendorStatus,
 )
 from praxis_ai.models import VENDOR_STATUSES
+from praxis_ai.reports import ReportKind, build_report
+from praxis_ai.seed import AS_OF
 
 ROW_LIMIT = 50
 STATEMENT_TIMEOUT_MS = 5000
@@ -42,6 +44,9 @@ FORBIDDEN_NODES = (
     exp.Alter,
     exp.TruncateTable,
 )
+# The data has a fixed business date. The server's clock would give other answers.
+CLOCK_NODES = (exp.CurrentDate, exp.CurrentTimestamp, exp.CurrentTime)
+CLOCK_FUNCTIONS = {"now", "clock_timestamp", "statement_timestamp", "timeofday"}
 
 
 class ToolError(Exception):
@@ -79,6 +84,14 @@ def guard_select(query: str) -> str:
     statement = statements[0]
     if not isinstance(statement, exp.Query) or statement.find(*FORBIDDEN_NODES):
         raise ToolError("Only a single read-only SELECT statement is allowed.")
+    uses_clock = statement.find(*CLOCK_NODES) or any(
+        node.name.lower() in CLOCK_FUNCTIONS for node in statement.find_all(exp.Func)
+    )
+    if uses_clock:
+        raise ToolError(
+            f"Do not use the current date. Today is {AS_OF.isoformat()} in this "
+            f"data: write DATE '{AS_OF.isoformat()}' instead."
+        )
     return statement.sql(dialect="postgres")
 
 
@@ -310,6 +323,21 @@ def draft_vendor_status_change(
     )
 
 
+# --- Reports -------------------------------------------------------------------
+
+
+class ReportRequest(Arguments):
+    kind: ReportKind = Field(
+        description="spend: totals and top vendors. ageing: unpaid invoices by how "
+        "overdue they are. exceptions: counts of overdue, mismatched and duplicate "
+        "invoices."
+    )
+
+
+def report(connection: Connection, arguments: ReportRequest) -> dict:
+    return build_report(connection, arguments.kind)
+
+
 # --- Toolbox -------------------------------------------------------------------
 
 
@@ -334,7 +362,8 @@ TOOLS = [
         "invoice_lines(id, invoice_id, purchase_order_line_id, line_number, "
         "description, quantity, unit_price), "
         "payments(id, invoice_id, paid_on, amount). "
-        f"At most {ROW_LIMIT} rows are returned.",
+        f"At most {ROW_LIMIT} rows are returned. Today is {AS_OF.isoformat()}: "
+        f"write DATE '{AS_OF.isoformat()}', never CURRENT_DATE or now().",
         RunSql,
         run_sql,
     ),
@@ -356,6 +385,13 @@ TOOLS = [
         "Reports price mismatches, quantities not received and duplicate invoices.",
         InvoiceId,
         three_way_match,
+    ),
+    Tool(
+        "build_report",
+        "Build a spend, ageing or exceptions report. Every figure comes with the "
+        "query that produced it. Use this for report requests instead of run_sql.",
+        ReportRequest,
+        report,
     ),
     Tool(
         "draft_payment_approval",

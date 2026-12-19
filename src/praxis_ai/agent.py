@@ -1,0 +1,298 @@
+"""The agent: a loop in which the model asks for tools until it can answer.
+
+    model -> tools -> model -> ... -> answer
+
+LangGraph runs the loop and saves the state to PostgreSQL after every node.
+Each model reply and each tool call is also written to run_steps as it happens,
+so a reviewer can replay a run, including one that failed or was stopped.
+
+    uv run python -m praxis_ai.agent "Which invoices are overdue?"
+"""
+
+import argparse
+import json
+import operator
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Annotated, TypedDict
+
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.graph import END, START, StateGraph
+from sqlalchemy import Engine, func, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as upsert
+
+from praxis_ai.db import DatabaseSettings, connection_string, create_database_engine
+from praxis_ai.llm import Model, ModelError, ModelSettings, OllamaModel
+from praxis_ai.models import Run, RunStep
+from praxis_ai.seed import AS_OF
+from praxis_ai.tools import Toolbox
+
+MAX_MODEL_CALLS = 8
+
+SYSTEM_PROMPT = f"""\
+You are an accounts-payable assistant for Northgate Trading Ltd.
+Today is {AS_OF.isoformat()}.
+
+An invoice is unpaid while its status is not 'paid'. It is overdue when it is
+unpaid and its due_date is before today.
+
+Work in steps. Call a tool, read its result, then decide the next step.
+- Use the tools for every fact. Never guess a number, a name or an id.
+- To find invoices, vendors or totals, use run_sql. For one invoice or one
+  purchase order, use get_invoice or get_purchase_order.
+- Before proposing a payment, check the invoice with three_way_match.
+- You cannot change data. To pay, hold or change a vendor, call a draft tool.
+  A person decides whether the drafted action runs.
+- If a tool returns an error, read it, correct the call and try again.
+- When you have what you need, answer in a few plain sentences, without a tool call.
+"""
+
+
+class State(TypedDict):
+    run_id: str
+    messages: Annotated[list[dict], operator.add]
+    # The number of the last step written to run_steps.
+    step: int
+    model_calls: int
+    status: str
+    answer: str | None
+
+
+class Agent:
+    def __init__(
+        self,
+        model: Model,
+        toolbox: Toolbox,
+        app: Engine,
+        checkpointer: BaseCheckpointSaver,
+        max_model_calls: int = MAX_MODEL_CALLS,
+    ):
+        self.model = model
+        self.toolbox = toolbox
+        self.app = app
+        self.max_model_calls = max_model_calls
+        self.graph = self._build().compile(checkpointer=checkpointer)
+
+    # --- Graph ---------------------------------------------------------------
+
+    def _build(self) -> StateGraph:
+        graph = StateGraph(State)
+        graph.add_node("model", self._call_model)
+        graph.add_node("tools", self._run_tools)
+        graph.add_edge(START, "model")
+        graph.add_conditional_edges("model", self._after_model, ["tools", END])
+        graph.add_edge("tools", "model")
+        return graph
+
+    def _call_model(self, state: State) -> dict:
+        if state["model_calls"] >= self.max_model_calls:
+            # Our own counter, so the run ends with a recorded status, not an error.
+            return {"status": "budget_exhausted"}
+        try:
+            reply = self.model.chat(state["messages"], tools=self.toolbox.specs())
+        except ModelError as error:
+            self._record(
+                state, state["step"] + 1, "model", result={"error": str(error)}
+            )
+            return {"status": "failed", "step": state["step"] + 1}
+
+        calls = [
+            {
+                "name": call["function"]["name"],
+                "arguments": _as_dict(call["function"].get("arguments")),
+            }
+            for call in reply.get("tool_calls") or []
+        ]
+        content = reply.get("content") or ""
+        number = state["step"] + 1
+        self._record(
+            state, number, "model", result={"content": content, "tool_calls": calls}
+        )
+        changes = {
+            "messages": [
+                {
+                    "role": "assistant",
+                    "content": content,
+                    "tool_calls": [{"function": call} for call in calls],
+                }
+            ],
+            "step": number,
+            "model_calls": state["model_calls"] + 1,
+        }
+        if not calls:
+            changes |= {"status": "completed", "answer": content}
+        return changes
+
+    def _after_model(self, state: State) -> str:
+        return "tools" if state["status"] == "running" else END
+
+    def _run_tools(self, state: State) -> dict:
+        messages = []
+        number = state["step"]
+        for call in state["messages"][-1]["tool_calls"]:
+            name, arguments = call["function"]["name"], call["function"]["arguments"]
+            # A failing tool returns {"error": ...}. The model reads it and goes on.
+            result = self.toolbox.call(name, arguments)
+            number += 1
+            self._record(state, number, "tool", name, arguments, result)
+            messages.append(
+                {"role": "tool", "tool_name": name, "content": json.dumps(result)}
+            )
+        return {"messages": messages, "step": number}
+
+    def _record(
+        self,
+        state: State,
+        number: int,
+        kind: str,
+        name: str | None = None,
+        arguments: dict | None = None,
+        result: dict | None = None,
+    ) -> None:
+        """Write one step. Writing the same step twice keeps the first."""
+        with self.app.begin() as connection:
+            connection.execute(
+                upsert(RunStep)
+                .values(
+                    run_id=state["run_id"],
+                    number=number,
+                    kind=kind,
+                    name=name,
+                    arguments=arguments,
+                    result=result,
+                )
+                .on_conflict_do_nothing(index_elements=["run_id", "number"])
+            )
+
+    # --- Runs ----------------------------------------------------------------
+
+    def start(self, task: str) -> dict:
+        """Run a task until it ends or stops. Returns the stored run."""
+        run_id = str(uuid.uuid4())
+        with self.app.begin() as connection:
+            connection.execute(
+                insert(Run).values(id=run_id, task=task, model=self.model.name)
+            )
+        state: State = {
+            "run_id": run_id,
+            "messages": [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": task},
+            ],
+            "step": 0,
+            "model_calls": 0,
+            "status": "running",
+            "answer": None,
+        }
+        return self._advance(run_id, state)
+
+    def _advance(self, run_id: str, graph_input: object) -> dict:
+        config = {
+            "configurable": {"thread_id": run_id},
+            # Above anything our own budget allows, so ours always applies first.
+            "recursion_limit": 4 * self.max_model_calls + 10,
+        }
+        try:
+            state = self.graph.invoke(graph_input, config)
+            status, answer = state["status"], state["answer"]
+        except Exception:
+            status, answer = "failed", None
+            self._finish(run_id, status, answer)
+            raise
+        self._finish(run_id, status, answer)
+        return self.get_run(run_id)
+
+    def _finish(self, run_id: str, status: str, answer: str | None) -> None:
+        ended = status not in ("running", "awaiting_approval")
+        with self.app.begin() as connection:
+            connection.execute(
+                update(Run)
+                .where(Run.id == run_id)
+                .values(
+                    status=status,
+                    answer=answer,
+                    finished_at=func.now() if ended else None,
+                )
+            )
+
+    def get_run(self, run_id: str) -> dict | None:
+        """The run and its steps, as stored."""
+        with self.app.connect() as connection:
+            run = connection.execute(select(Run).where(Run.id == run_id)).first()
+            if run is None:
+                return None
+            steps = connection.execute(
+                select(
+                    RunStep.number,
+                    RunStep.kind,
+                    RunStep.name,
+                    RunStep.arguments,
+                    RunStep.result,
+                )
+                .where(RunStep.run_id == run_id)
+                .order_by(RunStep.number)
+            )
+            return {
+                "id": run.id,
+                "task": run.task,
+                "model": run.model,
+                "status": run.status,
+                "answer": run.answer,
+                "steps": [dict(step._mapping) for step in steps],
+            }
+
+
+def _as_dict(arguments: object) -> dict:
+    """Tool arguments as a dict. Some models send them as a JSON string."""
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except ValueError:
+            return {"_unparsed": arguments}
+    return arguments if isinstance(arguments, dict) else {}
+
+
+@contextmanager
+def open_agent(
+    model: Model,
+    settings: DatabaseSettings | None = None,
+    database: str | None = None,
+    **options,
+) -> Iterator[Agent]:
+    """An agent wired to PostgreSQL: read-only tools, app-role writes, checkpoints."""
+    settings = settings or DatabaseSettings()
+    readonly = create_database_engine(settings, "readonly", database)
+    app = create_database_engine(settings, "app", database)
+    try:
+        with PostgresSaver.from_conn_string(
+            connection_string(settings, "app", database)
+        ) as checkpointer:
+            yield Agent(model, Toolbox(readonly), app, checkpointer, **options)
+    finally:
+        readonly.dispose()
+        app.dispose()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Give the agent one task.")
+    parser.add_argument("task")
+    parser.add_argument("--model", default=ModelSettings().name)
+    args = parser.parse_args()
+
+    settings = ModelSettings(name=args.model)
+    with open_agent(OllamaModel(settings)) as agent:
+        run = agent.start(args.task)
+    for step in run["steps"]:
+        if step["kind"] == "tool":
+            result = json.dumps(step["result"])
+            print(
+                f"{step['number']:>2} {step['name']}({json.dumps(step['arguments'])})"
+            )
+            print(f"     -> {result[:300]}{'...' if len(result) > 300 else ''}")
+    print(f"\n{run['status']} ({run['model']}, run {run['id']})\n{run['answer']}")
+
+
+if __name__ == "__main__":
+    main()

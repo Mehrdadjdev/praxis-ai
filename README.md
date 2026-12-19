@@ -2,7 +2,7 @@
 
 Praxis AI is an accounts-payable operations agent. It reads invoices, queries a business database, calls tools, writes reports and asks a person to approve every action that changes data.
 
-**Status: Phase 3 complete.** The database, the synthetic data, validated invoice extraction and the typed tools with their MCP server exist. The diagram shows the intended design, and [the progress log](docs/PROGRESS.md) records what is built and verified.
+**Status: Phase 4 complete.** The agent runs multi-step tasks with its typed tools, stores every step and builds reports with traceable figures. Human approval is next. The diagram shows the intended design, and [the progress log](docs/PROGRESS.md) records what is built and verified.
 
 [Roadmap](docs/ROADMAP.md) · [Progress](docs/PROGRESS.md) · [Engineering guide](AGENTS.md)
 
@@ -42,15 +42,18 @@ Requires Docker, [uv](https://docs.astral.sh/uv/) and Python 3.12.
 cp .env.example .env            # then set three local passwords
 docker compose up -d --wait postgres
 uv run alembic upgrade head
+uv run python -m praxis_ai.db    # tables for saved workflow state
 uv run python -m praxis_ai.seed
 uv run pytest -q
-uv run fastapi dev src/praxis_ai/main.py
 ```
 
-PostgreSQL listens on `127.0.0.1:5433`. The tests need no model. The extraction benchmark needs [Ollama](https://ollama.com) with the named model:
+PostgreSQL listens on `127.0.0.1:5433`. The tests need no model. Everything below needs [Ollama](https://ollama.com) with `qwen3:4b`, or another model named with `--model`:
 
 ```sh
+uv run python -m praxis_ai.agent "Which invoices are overdue, and do they match their orders?"
+uv run fastapi dev src/praxis_ai/main.py           # POST /runs, GET /runs/{id}, GET /reports/{kind}
 uv run python -m praxis_ai.extraction_eval --model qwen3:4b
+uv run python -m praxis_ai.tool_call_eval --model qwen3:4b
 ```
 
 ## Planned stack
