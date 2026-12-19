@@ -39,6 +39,7 @@ def test_schema_is_sent_as_the_reply_format_without_reasoning():
     assert body["format"] == {"type": "object"}
     assert body["think"] is False
     assert body["options"]["temperature"] == 0
+    assert body["keep_alive"] == "30m"
     assert "tools" not in body
 
 

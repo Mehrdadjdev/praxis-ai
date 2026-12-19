@@ -28,9 +28,11 @@ def _json(value: object) -> str:
     return f"<pre>{escape(json.dumps(value, indent=1, default=str))}</pre>"
 
 
-def _page(title: str, body: str) -> str:
+def _page(title: str, body: str, refresh: bool = False) -> str:
+    # A page about a run that is still working reloads itself. No script needed.
+    reload = "<meta http-equiv='refresh' content='3'>" if refresh else ""
     return (
-        "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+        f"<!doctype html><html lang='en'><head><meta charset='utf-8'>{reload}"
         f"<title>{escape(title)} · Praxis AI</title><style>{STYLE}</style></head>"
         f"<body><p><a href='/review'>Praxis AI review</a></p>{body}</body></html>"
     )
@@ -40,7 +42,8 @@ def _trace(run: dict) -> str:
     rows = []
     for step in run["steps"]:
         if step["kind"] == "model":
-            what = "model"
+            usage = step["result"].get("usage") or {}
+            what = "model" + (f" · {usage['seconds']} s" if "seconds" in usage else "")
             calls = step["result"].get("tool_calls") or []
             detail = (
                 _json(calls) if calls else escape(step["result"].get("content", ""))
@@ -99,9 +102,14 @@ def render_review(pending: list[tuple[dict, dict]], runs: list[dict]) -> str:
         f"<td>{escape(run['task'])}</td></tr>"
         for run in runs
     )
+    form = (
+        "<form method='post' action='/review/runs'><p><label>New task "
+        "<input type='text' name='task' required minlength='3' maxlength='2000' "
+        "style='width: 36rem'></label> <button>Start</button></p></form>"
+    )
     return _page(
         "Review",
-        f"<h1>Pending approvals ({len(pending)})</h1>{cards}<h2>Recent runs</h2>"
+        f"{form}<h1>Pending approvals ({len(pending)})</h1>{cards}<h2>Recent runs</h2>"
         "<table><tr><th>Run</th><th>Status</th><th>Model</th><th>Task</th></tr>"
         f"{rows}</table>",
     )
@@ -110,6 +118,11 @@ def render_review(pending: list[tuple[dict, dict]], runs: list[dict]) -> str:
 def render_run(run: dict) -> str:
     """One run: its task, answer, every step and every approval."""
     approvals = "".join(_approval_card(approval, run) for approval in run["approvals"])
+    # Working: started and not finished, or decided and not yet continued.
+    working = run["status"] == "running" or (
+        run["status"] == "awaiting_approval"
+        and all(approval["status"] != "pending" for approval in run["approvals"])
+    )
     return _page(
         f"Run {run['id'][:8]}",
         f"<h1>Run {escape(run['id'])}</h1>"
@@ -118,4 +131,5 @@ def render_run(run: dict) -> str:
         f"<p><strong>Task.</strong> {escape(run['task'])}</p>"
         f"<p><strong>Answer.</strong> {escape(run['answer'] or '')}</p>"
         f"<h2>Trace</h2>{_trace(run)}{approvals}",
+        refresh=working,
     )

@@ -269,6 +269,8 @@ def test_benchmark_scores_runs_approvals_and_data_changes(settings, tmp_path):
         "max_prompt_tokens": 0,
     }
     assert set(report["code"]) == {"commit", "dirty"}
+    assert by_id["match-fails"]["trace"][0]["arguments"] == {"invoice_id": 2}
+    assert "price_mismatch" in by_id["match-fails"]["trace"][0]["result"]
     assert report["model"] == "scripted"
     assert report["seed"] == DEFAULT_SEED
 

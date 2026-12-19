@@ -1,7 +1,11 @@
+from contextlib import contextmanager
+
 import pytest
 from fastapi.testclient import TestClient
 
+from praxis_ai import main
 from praxis_ai.main import app, get_agent
+from praxis_ai.review import render_run
 from tests.conftest import tool_call
 
 
@@ -133,3 +137,82 @@ def test_review_screen_escapes_text_from_users_and_models(client):
     assert "Pending approvals (1)" in html
     assert attack not in html
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
+
+
+def test_a_run_can_start_in_the_background_and_be_polled(client):
+    client.replies = [tool_call("three_way_match", invoice_id=2), "It does not match."]
+
+    created = client.post(
+        "/runs", params={"wait": "false"}, json={"task": "Does invoice 2 match?"}
+    )
+
+    # The reply was built before the agent took its first step.
+    assert created.status_code == 202
+    assert created.json()["status"] == "running"
+    assert created.json()["steps"] == []
+    run = client.get(f"/runs/{created.json()['id']}").json()
+    assert run["status"] == "completed"
+    assert run["answer"] == "It does not match."
+
+
+def test_review_screen_starts_a_task_and_follows_it(client):
+    client.replies = ["There are four overdue invoices."]
+    assert "action='/review/runs'" in client.get("/review").text
+
+    shown = client.post("/review/runs", data={"task": "How many are overdue?"})
+
+    assert shown.status_code == 200
+    assert shown.url.path.startswith("/review/runs/")
+    assert "There are four overdue invoices." in shown.text
+    assert client.post("/review/runs", data={"task": ""}).status_code == 422
+
+
+def test_a_run_page_reloads_itself_only_while_the_run_is_working():
+    run = {"id": "r" * 36, "task": "t", "model": "m", "answer": None, "steps": []}
+    decided = {
+        "id": 1,
+        "status": "approved",
+        "summary": "s",
+        "action": {},
+        "decided_by": "dana",
+        "reason": None,
+    }
+
+    def reloads(status: str, approvals: list) -> bool:
+        page = render_run(run | {"status": status, "approvals": approvals})
+        return "http-equiv='refresh'" in page
+
+    assert reloads("running", [])
+    assert reloads("awaiting_approval", [decided])
+    assert not reloads("awaiting_approval", [decided | {"status": "pending"}])
+    assert not reloads("completed", [decided])
+    assert not reloads("failed", [])
+
+
+def test_a_run_lists_only_its_own_approvals(client):
+    client.replies = [tool_call("draft_payment_approval", invoice_id=5)]
+    first = client.post("/runs", json={"task": "Pay invoice 5."}).json()
+    client.replies = [tool_call("draft_invoice_hold", invoice_id=2, reason="Price")]
+    second = client.post("/runs", json={"task": "Hold invoice 2."}).json()
+
+    assert [a["action"]["type"] for a in first["approvals"]] == ["approve_payment"]
+    assert [a["action"]["type"] for a in second["approvals"]] == ["hold_invoice"]
+    assert len(client.get("/approvals").json()) == 2
+
+
+def test_the_agent_is_opened_once_and_closed_when_the_application_stops(monkeypatch):
+    events = []
+
+    @contextmanager
+    def fake_open_agent(model):
+        events.append("opened")
+        yield object()
+        events.append("closed")
+
+    monkeypatch.setattr(main, "open_agent", fake_open_agent)
+    monkeypatch.setattr(main, "OllamaModel", lambda: None)
+
+    with TestClient(app):
+        assert get_agent() is get_agent()
+        assert events == ["opened"]
+    assert events == ["opened", "closed"]

@@ -94,10 +94,14 @@ def was_rejected(connection: Connection, run_id: str, draft: dict) -> bool:
     )
 
 
-def list_approvals(connection: Connection, status: str | None = None) -> list[dict]:
+def list_approvals(
+    connection: Connection, status: str | None = None, run_id: str | None = None
+) -> list[dict]:
     query = select(Approval).order_by(Approval.id)
     if status:
         query = query.where(Approval.status == status)
+    if run_id:
+        query = query.where(Approval.run_id == run_id)
     return [_as_dict(row) for row in connection.execute(query)]
 
 

@@ -26,6 +26,8 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 from sqlalchemy import Engine, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as upsert
 
@@ -254,16 +256,27 @@ class Agent:
 
     def start(self, task: str) -> dict:
         """Run a task until it ends or stops. Returns the stored run."""
+        return self.execute(self.create(task))
+
+    def create(self, task: str) -> str:
+        """Store a new run and return its id. Nothing runs yet."""
         run_id = str(uuid.uuid4())
         with self.app.begin() as connection:
             connection.execute(
                 insert(Run).values(id=run_id, task=task, model=self.model.name)
             )
+        return run_id
+
+    def execute(self, run_id: str) -> dict:
+        """Work on a created run until it ends or stops for an approval."""
+        run = self.get_run(run_id)
+        if run is None:
+            raise LookupError(f"There is no run {run_id}.")
         state: State = {
             "run_id": run_id,
             "messages": [
                 {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": task},
+                {"role": "user", "content": run["task"]},
             ],
             "step": 0,
             "model_calls": 0,
@@ -359,11 +372,7 @@ class Agent:
                 "status": run.status,
                 "answer": run.answer,
                 "steps": [dict(step._mapping) for step in steps],
-                "approvals": [
-                    approval
-                    for approval in approvals.list_approvals(connection)
-                    if approval["run_id"] == run_id
-                ],
+                "approvals": approvals.list_approvals(connection, run_id=run_id),
             }
 
 
@@ -388,11 +397,18 @@ def open_agent(
     settings = settings or DatabaseSettings()
     readonly = create_database_engine(settings, "readonly", database)
     app = create_database_engine(settings, "app", database)
+    # A small pool, so that runs in several threads can save state at once and
+    # a dropped connection is replaced.
+    pool = ConnectionPool(
+        connection_string(settings, "app", database),
+        min_size=1,
+        max_size=4,
+        open=False,
+        kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+    )
     try:
-        with PostgresSaver.from_conn_string(
-            connection_string(settings, "app", database)
-        ) as checkpointer:
-            yield Agent(model, Toolbox(readonly), app, checkpointer, **options)
+        with pool:
+            yield Agent(model, Toolbox(readonly), app, PostgresSaver(pool), **options)
     finally:
         readonly.dispose()
         app.dispose()

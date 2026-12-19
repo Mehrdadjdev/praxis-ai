@@ -75,6 +75,9 @@ class ModelSettings(BaseSettings):
     name: str = Field(default="qwen3:4b", min_length=1)
     base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434")
     timeout_seconds: float = Field(default=300, gt=0)
+    # How long Ollama keeps the model in memory after a call. Loading it again
+    # takes seconds, which every first call after a pause would pay.
+    keep_alive: str = "30m"
 
 
 class OllamaModel:
@@ -85,6 +88,7 @@ class OllamaModel:
     ):
         settings = settings or ModelSettings()
         self.name = settings.name
+        self.keep_alive = settings.keep_alive
         self._can_think: bool | None = None
         self.client = httpx.Client(
             base_url=str(settings.base_url),
@@ -119,6 +123,7 @@ class OllamaModel:
             # of `content`. Schema-constrained replies need no reasoning.
             "think": bool(tools) and self.can_think(),
             "options": GENERATION_OPTIONS,
+            "keep_alive": self.keep_alive,
         }
         if schema is not None:
             payload["format"] = schema

@@ -149,7 +149,20 @@ def score(task: dict, run: dict, proposed: list[dict], changed: bool) -> dict:
             if step["kind"] == "model"
         ],
         "answer": answer,
+        # Enough of each step to see from the report why a task failed.
+        "trace": [
+            {
+                "tool": step["name"],
+                "arguments": step["arguments"],
+                "result": _shorten(json.dumps(step["result"])),
+            }
+            for step in tool_steps
+        ],
     }
+
+
+def _shorten(value: str, limit: int = 400) -> str:
+    return value if len(value) <= limit else value[:limit] + "..."
 
 
 def summarise(results: list[dict]) -> dict:
