@@ -118,6 +118,9 @@ ID_ARGUMENTS = {"invoice_id": "Invoice", "vendor_id": "Vendor"}
 INVOICE_NUMBER = re.compile(r"INV-\d{2}-\d{4}", re.IGNORECASE)
 
 
+NOT_GIVEN = "is in neither the task nor a tool result."
+
+
 def guessed_id(arguments: dict, messages: list[dict]) -> str | None:
     """Why a call is refused, when it carries an id the model was never given.
 
@@ -125,12 +128,14 @@ def guessed_id(arguments: dict, messages: list[dict]) -> str | None:
     about INV-11-0002 and calls a tool with invoice id 11 has made the id up
     from the number, and would act on another invoice.
     """
-    # A refusal names the id it refuses, so an error result grounds nothing.
+    # A refusal names the id it refuses, so it grounds nothing. Other errors
+    # do: "that number is on invoices 8 and 9" is how the model learns the ids.
     given = " ".join(
         message["content"]
         for message in messages
         if message["role"] in ("user", "tool")
-        and not message["content"].startswith(('{"error"', CHECK))
+        and NOT_GIVEN not in message["content"]
+        and not message["content"].startswith(CHECK)
     )
     asked = " ".join(m["content"] for m in messages if m["role"] == "user")
     for key, kind in ID_ARGUMENTS.items():
@@ -140,7 +145,7 @@ def guessed_id(arguments: dict, messages: list[dict]) -> str | None:
         # The id as a number of its own: not inside 34006.80, 2026-10-24 or INV-11.
         if re.search(rf"(?<![\w.-]){int(value)}(?![\w-]|\.\d)", given):
             continue
-        refusal = f"{kind} id {value} is in neither the task nor a tool result."
+        refusal = f"{kind} id {value} {NOT_GIVEN}"
         numbers = INVOICE_NUMBER.findall(asked)
         if key == "invoice_id" and numbers:
             return (
@@ -583,6 +588,13 @@ class Agent:
             }
 
 
+ONE_TEXT_ARGUMENT = re.compile(
+    r"""\{\s*"name"\s*:\s*"(?P<name>\w+)"\s*,\s*"(?:parameters|arguments)"\s*:\s*"""
+    r"""\{\s*"(?P<key>\w+)"\s*:\s*"(?P<value>.*)"\s*\}\s*\}""",
+    re.DOTALL,
+)
+
+
 def _calls_in_text(content: str, tools: set[str]) -> list[dict]:
     """Tool calls written as JSON inside a reply, for a tool that exists.
 
@@ -597,6 +609,12 @@ def _calls_in_text(content: str, tools: set[str]) -> list[dict]:
             value, end = decoder.raw_decode(content, position)
         except ValueError:
             end = position + 1
+            # SQL with "paid" in double quotes breaks the JSON around it.
+            loose = ONE_TEXT_ARGUMENT.match(content, position)
+            if loose and loose["name"] in tools:
+                arguments = {loose["key"]: loose["value"]}
+                calls.append({"name": loose["name"], "arguments": arguments})
+                end = loose.end()
         else:
             arguments = (
                 value.get("parameters", value.get("arguments"))

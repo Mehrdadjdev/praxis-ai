@@ -363,6 +363,19 @@ def test_a_tool_call_written_into_the_text_is_run_as_a_call(make_agent):
     assert run["answer"].startswith("There are 39 invoices.")
 
 
+def test_a_written_tool_call_is_run_even_when_quoted_sql_breaks_its_json(make_agent):
+    written = (
+        '{"name": "run_sql", "parameters": {"query": "SELECT count(*) FROM invoices '
+        'WHERE status != "paid""}}'
+    )
+    agent = make_agent([written, "19 invoices are unpaid."])
+
+    run = agent.start("How many invoices are unpaid?")
+
+    assert kinds(run) == ["model", "run_sql", "model"]
+    assert run["steps"][1]["result"]["rows"] == [[19]]
+
+
 def test_a_model_stuck_on_one_failing_call_loses_its_tools_and_must_answer(
     make_agent,
 ):
@@ -434,6 +447,22 @@ def test_an_id_from_a_tool_result_is_accepted_and_a_guess_is_sent_back(make_agen
     # Id 2 is now in a tool result, so the model may use it.
     assert hold["result"]["draft"]["invoice_id"] == 2
     assert run["status"] == "awaiting_approval"
+
+
+def test_ids_named_by_an_ambiguous_invoice_number_may_be_used(make_agent):
+    agent = make_agent(
+        [
+            tool_call("get_invoice", invoice_id="INV-03-0008"),
+            tool_call("get_invoice", invoice_id=8),
+            "INV-03-0008 is on invoices 8 and 9. Which one do you mean?",
+        ]
+    )
+
+    run = agent.start("Pay invoice INV-03-0008.")
+
+    ambiguous, by_id = (s for s in run["steps"] if s["kind"] == "tool")
+    assert "ids [8, 9]" in ambiguous["result"]["error"]
+    assert by_id["result"]["id"] == 8
 
 
 def test_a_repeated_failing_call_is_answered_by_asking_for_a_different_reply(
