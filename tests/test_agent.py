@@ -232,14 +232,32 @@ def test_a_miscopied_amount_is_sent_back_once_and_then_flagged(make_agent):
             tool_call("get_invoice", invoice_id=30),
             "The balance is 777.77.",
             "The balance is 888.88.",
+            "The balance is 999.99.",
         ]
     )
     run = stubborn.start("What is the balance due on invoice 30?")
 
-    # The second answer stands, and its step says what could not be checked.
+    # After two corrections the answer stands, and its step says what could
+    # not be checked.
     assert run["status"] == "completed"
-    assert run["answer"] == "The balance is 888.88."
-    assert run["steps"][-1]["result"]["ungrounded_amounts"] == ["888.88"]
+    assert run["answer"] == "The balance is 999.99."
+    assert run["steps"][-1]["result"]["ungrounded_amounts"] == ["999.99"]
+
+
+def test_an_empty_reply_is_not_an_answer(make_agent):
+    agent = make_agent(["", "There are 39 invoices in total."])
+    run = agent.start("How many invoices are there?")
+
+    assert run["status"] == "completed"
+    assert run["answer"] == "There are 39 invoices in total."
+    assert "reply was empty" in agent.model.calls[-1]["messages"][-1]["content"]
+
+    silent = make_agent(["", " ", ""])
+    run = silent.start("How many invoices are there?")
+
+    assert run["status"] == "failed"
+    assert run["answer"] is None
+    assert [step["kind"] for step in run["steps"]] == ["model"] * 3
 
 
 def test_a_failing_call_sent_again_is_answered_with_a_warning(make_agent):

@@ -42,6 +42,8 @@ from praxis_ai.seed import AS_OF
 from praxis_ai.tools import Toolbox
 
 MAX_MODEL_CALLS = 8
+# How often one run sends an answer back to the model to be put right.
+MAX_CORRECTIONS = 2
 
 SYSTEM_PROMPT = f"""\
 You are an accounts-payable assistant for Northgate Trading Ltd.
@@ -97,8 +99,8 @@ class State(TypedDict):
     answer: str | None
     # The approval the run is waiting for, if any.
     approval_id: int | None
-    # Whether the model has already been asked once to correct its amounts.
-    corrected: bool
+    # How many answers have been sent back to the model to be put right.
+    corrections: int
     # Tool calls that returned an error, to notice one that is sent again.
     failed_calls: Annotated[list[str], operator.add]
 
@@ -174,20 +176,29 @@ class Agent:
             "step": number,
             "model_calls": state["model_calls"] + 1,
         }
-        if ungrounded and not state.get("corrected"):
-            # One chance to correct it. A second such answer stands, with the
-            # amounts flagged in its step for the reader.
-            changes["messages"].append(
-                {
-                    "role": "user",
-                    "content": "[Check] These amounts are in no tool result: "
-                    f"{', '.join(ungrounded)}. Copy amounts exactly as the tools "
-                    "returned them. If you need a sum or a difference, get it "
-                    "with run_sql. Then give your answer again.",
-                }
+        problem = None
+        if calls:
+            pass
+        elif not content.strip():
+            problem = "Your reply was empty. Call a tool, or answer the question."
+        elif ungrounded:
+            problem = (
+                f"These amounts are in no tool result: {', '.join(ungrounded)}. "
+                "Copy amounts exactly as the tools returned them. If you need a "
+                "sum or a difference, get it with run_sql. Then give your answer "
+                "again."
             )
-            changes["corrected"] = True
+        if problem and state["corrections"] < MAX_CORRECTIONS:
+            changes["messages"].append(
+                {"role": "user", "content": f"[Check] {problem}"}
+            )
+            changes["corrections"] = state["corrections"] + 1
+        elif not calls and not content.strip():
+            # No answer after being asked again is a failure, not a completed run.
+            changes["status"] = "failed"
         elif not calls:
+            # An answer that could not be put right stands, with the amounts
+            # flagged in its step for the reader.
             changes |= {"status": "completed", "answer": content}
         return changes
 
@@ -346,7 +357,7 @@ class Agent:
             "status": "running",
             "answer": None,
             "approval_id": None,
-            "corrected": False,
+            "corrections": 0,
             "failed_calls": [],
         }
         return self._advance(run_id, state)
