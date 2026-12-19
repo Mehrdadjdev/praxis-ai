@@ -515,7 +515,9 @@ TOOLS = [
     Tool(
         "build_report",
         "Build a spend, ageing or exceptions report. Every figure comes with the "
-        "query that produced it. Use this for report requests instead of run_sql.",
+        "query that produced it. Use this for report requests instead of run_sql. "
+        "A report gives totals and counts. To list the invoices behind a figure, "
+        "use run_sql.",
         ReportRequest,
         report,
     ),
