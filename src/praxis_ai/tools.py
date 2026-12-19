@@ -598,8 +598,6 @@ TOOLS = [
         "- invoice_lines(id, invoice_id -> invoices.id, purchase_order_line_id -> "
         "purchase_order_lines.id, line_number, description, quantity, unit_price)\n"
         "- payments(id, invoice_id -> invoices.id, paid_on, amount, approval_id)\n"
-        "An invoice is unpaid while status != 'paid'. It is overdue when it is "
-        f"unpaid and due_date < DATE '{AS_OF.isoformat()}'. "
         f"At most {ROW_LIMIT} rows are returned. Today is {AS_OF.isoformat()}: "
         f"write DATE '{AS_OF.isoformat()}'. CURRENT_DATE is read as that date.",
         RunSql,
