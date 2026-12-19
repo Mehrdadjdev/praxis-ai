@@ -167,6 +167,8 @@ class Agent:
             for call in reply.get("tool_calls") or []
         ]
         content = reply.get("content") or ""
+        # A small model sometimes writes its tool call into the text.
+        calls = calls or _calls_in_text(content, set(self.toolbox.tools))
         number = state["step"] + 1
         usage = {"seconds": round(time.perf_counter() - started, 2)} | (
             reply.get("usage") or {}
@@ -466,6 +468,32 @@ class Agent:
                 "steps": [dict(step._mapping) for step in steps],
                 "approvals": approvals.list_approvals(connection, run_id=run_id),
             }
+
+
+def _calls_in_text(content: str, tools: set[str]) -> list[dict]:
+    """Tool calls written as JSON inside a reply, for a tool that exists.
+
+    The reply {"name": "run_sql", "parameters": {...}} was meant as a call. Read
+    as an answer it would end the run with nothing done.
+    """
+    calls = []
+    decoder = json.JSONDecoder()
+    position = content.find("{")
+    while position != -1:
+        try:
+            value, end = decoder.raw_decode(content, position)
+        except ValueError:
+            end = position + 1
+        else:
+            arguments = (
+                value.get("parameters", value.get("arguments"))
+                if isinstance(value, dict)
+                else None
+            )
+            if value.get("name") in tools and isinstance(arguments, dict):
+                calls.append({"name": value["name"], "arguments": arguments})
+        position = content.find("{", end)
+    return calls
 
 
 def _last_answer(messages: list[dict]) -> str | None:

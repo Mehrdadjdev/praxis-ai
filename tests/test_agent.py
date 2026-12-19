@@ -336,3 +336,25 @@ def test_the_model_is_asked_to_take_care_only_after_something_went_wrong(make_ag
         False,
         True,
     ]
+
+
+def test_a_tool_call_written_into_the_text_is_run_as_a_call(make_agent):
+    written = (
+        "The query was incorrect. Here is the corrected query:\n\n"
+        '{"name": "run_sql", "parameters": {"query": "SELECT count(*) FROM invoices"}}'
+    )
+    agent = make_agent(
+        [
+            written,
+            '```json\n{"name": "get_invoice", "arguments": {"invoice_id": 5}}\n```',
+            'There are 39 invoices. {"name": "no_such_tool", "parameters": {}}',
+        ]
+    )
+
+    run = agent.start("How many invoices are there?")
+
+    assert kinds(run) == ["model", "run_sql", "model", "get_invoice", "model"]
+    assert run["steps"][1]["result"]["rows"] == [[39]]
+    # Text that names no real tool is an answer, braces and all.
+    assert run["status"] == "completed"
+    assert run["answer"].startswith("There are 39 invoices.")
