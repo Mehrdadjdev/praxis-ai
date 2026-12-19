@@ -385,3 +385,18 @@ def test_a_rejected_query_comes_back_with_a_way_to_put_it_right(toolbox):
     )
     # The connection is usable again after a failed query.
     assert toolbox.call("run_sql", {"query": "SELECT 1"})["rows"] == [[1]]
+
+
+def test_a_query_about_today_runs_on_the_business_date_and_says_so(toolbox):
+    overdue = toolbox.call(
+        "run_sql",
+        {
+            "query": "SELECT count(*) FROM invoices "
+            "WHERE status != 'paid' AND due_date < CURRENT_DATE"
+        },
+    )
+
+    # Four invoices are overdue on 2026-12-01, whatever the server's clock says.
+    assert overdue["rows"] == [[4]]
+    assert "read as 2026-12-01" in overdue["note"]
+    assert "note" not in toolbox.call("run_sql", {"query": "SELECT 1"})

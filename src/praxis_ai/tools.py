@@ -49,9 +49,17 @@ FORBIDDEN_NODES = (
     exp.Alter,
     exp.TruncateTable,
 )
-# The data has a fixed business date. The server's clock would give other answers.
-CLOCK_NODES = (exp.CurrentDate, exp.CurrentTimestamp, exp.CurrentTime)
-CLOCK_FUNCTIONS = {"now", "clock_timestamp", "statement_timestamp", "timeofday"}
+# The data has a fixed business date. The server's clock would give other answers,
+# so "today" in a query is read as that date and any other clock is refused.
+TODAY_NODES = {exp.CurrentDate: "DATE", exp.CurrentTimestamp: "TIMESTAMP"}
+CLOCK_NODES = (exp.CurrentTime, exp.Localtime, exp.Localtimestamp)
+CLOCK_FUNCTIONS = {
+    "clock_timestamp",
+    "statement_timestamp",
+    "transaction_timestamp",
+    "timeofday",
+}
+CLOCK_WORDS = re.compile(r"\b(current_date|current_timestamp|now\s*\()", re.IGNORECASE)
 
 
 class ToolError(Exception):
@@ -89,12 +97,13 @@ def guard_select(query: str) -> str:
     statement = statements[0]
     if not isinstance(statement, exp.Query) or statement.find(*FORBIDDEN_NODES):
         raise ToolError("Only a single read-only SELECT statement is allowed.")
+    statement = statement.transform(_business_date)
     uses_clock = statement.find(*CLOCK_NODES) or any(
         node.name.lower() in CLOCK_FUNCTIONS for node in statement.find_all(exp.Func)
     )
     if uses_clock:
         raise ToolError(
-            f"Do not use the current date. Today is {AS_OF.isoformat()} in this "
+            f"Do not use the server's clock. Today is {AS_OF.isoformat()} in this "
             f"data: write DATE '{AS_OF.isoformat()}' instead."
         )
     if (unknown := _unknown_status(statement)) is not None:
@@ -112,6 +121,14 @@ def guard_select(query: str) -> str:
             "status != 'paid'."
         )
     return statement.sql(dialect="postgres")
+
+
+def _business_date(node: exp.Expression) -> exp.Expression:
+    """CURRENT_DATE, CURRENT_TIMESTAMP and now() become the business date."""
+    kind = TODAY_NODES.get(type(node))
+    if kind is None:
+        return node
+    return exp.cast(exp.Literal.string(AS_OF.isoformat()), kind)
 
 
 def _values(statuses: tuple[str, ...]) -> str:
@@ -161,12 +178,17 @@ def run_sql(connection: Connection, arguments: RunSql) -> dict:
             ) from error
         raise
     rows = [list(row) for row in result]
-    return {
+    answer = {
         "columns": list(result.keys()),
         "rows": plain(rows[:ROW_LIMIT]),
         "row_count": min(len(rows), ROW_LIMIT),
         "truncated": len(rows) > ROW_LIMIT,
     }
+    if CLOCK_WORDS.search(arguments.query):
+        answer["note"] = (
+            f"The current date was read as {AS_OF.isoformat()}, today in this data."
+        )
+    return answer
 
 
 def _misused_alias(query: str, error: DBAPIError) -> str | None:
@@ -504,7 +526,7 @@ TOOLS = [
         "- payments(id, invoice_id -> invoices.id, paid_on, amount, approval_id)\n"
         "An invoice is unpaid while status != 'paid'. "
         f"At most {ROW_LIMIT} rows are returned. Today is {AS_OF.isoformat()}: "
-        f"write DATE '{AS_OF.isoformat()}', never CURRENT_DATE or now().",
+        f"write DATE '{AS_OF.isoformat()}'. CURRENT_DATE is read as that date.",
         RunSql,
         run_sql,
     ),

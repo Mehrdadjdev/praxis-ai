@@ -74,13 +74,36 @@ def test_spend_report_totals_agree_with_the_dataset(toolbox):
 
 
 @pytest.mark.parametrize(
-    "query",
+    "query, rewritten",
     [
-        "SELECT count(*) FROM invoices WHERE due_date < CURRENT_DATE",
-        "SELECT count(*) FROM invoices WHERE due_date < now()",
-        "SELECT * FROM invoices WHERE due_date < CURRENT_TIMESTAMP - interval '30 days'",
+        (
+            "SELECT count(*) FROM invoices WHERE due_date < CURRENT_DATE",
+            "due_date < CAST('2026-12-01' AS DATE)",
+        ),
+        (
+            "SELECT count(*) FROM invoices WHERE due_date < now()",
+            "due_date < CAST('2026-12-01' AS TIMESTAMP)",
+        ),
+        (
+            "SELECT * FROM invoices WHERE due_date < CURRENT_TIMESTAMP - interval '30 days'",
+            "CAST('2026-12-01' AS TIMESTAMP) - INTERVAL '30 DAYS'",
+        ),
     ],
 )
-def test_sql_guard_refuses_the_server_clock(query):
+def test_sql_guard_reads_today_as_the_business_date(query, rewritten):
+    assert AS_OF.isoformat() == "2026-12-01"
+    assert rewritten in guard_select(query)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT clock_timestamp()",
+        "SELECT LOCALTIMESTAMP",
+        "SELECT * FROM invoices WHERE due_date < timeofday()::date",
+        "SELECT CURRENT_TIME",
+    ],
+)
+def test_sql_guard_refuses_any_other_clock(query):
     with pytest.raises(ToolError, match=f"Today is {AS_OF.isoformat()}"):
         guard_select(query)
