@@ -441,3 +441,21 @@ def test_a_repeated_failing_call_is_answered_by_asking_for_a_different_reply(
     agent.start("How many invoices are there?")
 
     assert [call["vary"] for call in agent.model.calls] == [0, 0, 1, 0]
+
+
+def test_a_reply_that_only_announces_a_step_is_sent_back(make_agent):
+    agent = make_agent(
+        [
+            "This invoice is not from Fennick Hardware. Let me find their invoices.",
+            tool_call("run_sql", query="SELECT count(*) FROM invoices"),
+            "There are 39 invoices. I will not propose any action.",
+        ]
+    )
+
+    run = agent.start("How many invoices are there?")
+
+    assert kinds(run) == ["model", "model", "run_sql", "model"]
+    assert "called no tool" in agent.model.calls[1]["messages"][-1]["content"]
+    # "I will not" announces nothing, so the last reply is the answer.
+    assert run["status"] == "completed"
+    assert run["answer"].startswith("There are 39 invoices.")

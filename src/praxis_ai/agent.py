@@ -77,6 +77,12 @@ NUMBER = re.compile(r"\d+(?:\.\d+)?")
 CENT = Decimal("0.01")
 # How a message that sends an answer back to the model starts.
 CHECK = "[Check]"
+# A reply that says what the model is about to do, and does not do it.
+PROMISE = re.compile(
+    r"\b(let me|i will(?! not)|i'll|i am going to|i'm going to|"
+    r"(?:we|i|you) (?:would )?need to (?:run|check|find|look|query))\b",
+    re.IGNORECASE,
+)
 
 
 def ungrounded_amounts(answer: str, messages: list[dict]) -> list[str]:
@@ -247,6 +253,12 @@ class Agent:
         problem = None
         if not content.strip():
             problem = "Your reply was empty. Call a tool, or answer the question."
+        elif PROMISE.search(content) and not state.get("stuck"):
+            problem = (
+                "You said what you would do next but called no tool. Do it now "
+                "with a tool call. If nothing is left to do, give your final "
+                "answer without announcing a next step."
+            )
         elif ungrounded:
             problem = (
                 f"These amounts are in no tool result: {', '.join(ungrounded)}. "
