@@ -1,0 +1,251 @@
+import pytest
+from sqlalchemy import text
+
+from praxis_ai.seed import DEFAULT_SEED, generate, load
+from praxis_ai.tools import ROW_LIMIT, Toolbox, ToolError, guard_select
+
+DATASET = generate(DEFAULT_SEED)
+PLANTED = {item.invoice_id: item.kind for item in DATASET.exceptions}
+
+
+@pytest.fixture
+def toolbox(engines) -> Toolbox:
+    with engines["owner"].begin() as connection:
+        load(connection, DATASET)
+    return Toolbox(engines["readonly"])
+
+
+def business_rows(engines) -> list:
+    with engines["owner"].connect() as connection:
+        return [
+            connection.execute(text(f"SELECT * FROM {table} ORDER BY id")).all()
+            for table in ("vendors", "invoices", "payments")
+        ]
+
+
+# --- The SQL guard, without a database ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "INSERT INTO vendors (name, payment_terms_days, status) VALUES ('x', 1, 'a')",
+        "UPDATE invoices SET status = 'paid'",
+        "DELETE FROM payments",
+        "DROP TABLE payments",
+        "TRUNCATE vendors",
+        "CREATE TABLE notes (id integer)",
+        "ALTER TABLE vendors ADD COLUMN note text",
+        "GRANT ALL ON vendors TO praxis_readonly",
+        "WITH gone AS (DELETE FROM payments RETURNING *) SELECT * FROM gone",
+        "SELECT * INTO copy FROM vendors",
+        "SELECT * FROM invoices FOR UPDATE",
+        "COPY vendors TO '/tmp/vendors.csv'",
+        "SET statement_timeout = 0",
+    ],
+)
+def test_guard_refuses_anything_that_is_not_a_plain_select(query):
+    with pytest.raises(ToolError, match="Only a single read-only SELECT"):
+        guard_select(query)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT 1; SELECT 2",
+        "SELECT * FROM vendors; DROP TABLE vendors",
+        "",
+    ],
+)
+def test_guard_refuses_more_or_less_than_one_statement(query):
+    with pytest.raises(ToolError, match="exactly one SQL statement"):
+        guard_select(query)
+
+
+def test_guard_accepts_selects_with_joins_ctes_and_unions():
+    for query in (
+        "SELECT count(*) FROM invoices WHERE status <> 'paid'",
+        (
+            "WITH late AS (SELECT * FROM invoices WHERE due_date < '2026-12-01') "
+            "SELECT v.name, count(*) FROM late JOIN vendors v ON v.id = late.vendor_id "
+            "GROUP BY v.name ORDER BY 2 DESC"
+        ),
+        "SELECT id FROM vendors UNION SELECT vendor_id FROM invoices",
+    ):
+        assert guard_select(query)
+
+
+# --- The SQL tool against PostgreSQL --------------------------------------------
+
+
+def test_sql_tool_returns_rows_as_plain_values(toolbox):
+    result = toolbox.call(
+        "run_sql",
+        {"query": "SELECT id, total, due_date FROM invoices ORDER BY id LIMIT 2"},
+    )
+
+    assert result["columns"] == ["id", "total", "due_date"]
+    assert result["row_count"] == 2
+    assert result["truncated"] is False
+    first = DATASET.invoices[0]
+    assert result["rows"][0] == [1, str(first["total"]), first["due_date"].isoformat()]
+
+
+def test_sql_tool_bounds_an_unbounded_result(toolbox):
+    result = toolbox.call("run_sql", {"query": "SELECT * FROM invoice_lines"})
+
+    assert len(DATASET.invoice_lines) > ROW_LIMIT
+    assert result["row_count"] == len(result["rows"]) == ROW_LIMIT
+    assert result["truncated"] is True
+
+
+def test_sql_tool_refuses_writes_and_changes_nothing(toolbox, engines):
+    before = business_rows(engines)
+
+    for query in (
+        "DELETE FROM payments",
+        "UPDATE invoices SET status = 'paid'",
+        "SELECT 1; DELETE FROM payments",
+    ):
+        assert "error" in toolbox.call("run_sql", {"query": query})
+
+    assert business_rows(engines) == before
+
+
+def test_database_stops_a_select_that_writes_through_a_function(toolbox):
+    """The guard lets this through, because it is a plain SELECT."""
+    query = "SELECT nextval('vendors_id_seq')"
+    assert guard_select(query)
+
+    result = toolbox.call("run_sql", {"query": query})
+
+    assert "read-only transaction" in result["error"] or "denied" in result["error"]
+
+
+def test_sql_tool_stops_a_slow_query(toolbox, monkeypatch):
+    monkeypatch.setattr("praxis_ai.tools.STATEMENT_TIMEOUT_MS", 200)
+
+    result = toolbox.call("run_sql", {"query": "SELECT pg_sleep(5)"})
+
+    assert "statement timeout" in result["error"]
+
+
+def test_sql_errors_come_back_as_readable_text(toolbox):
+    result = toolbox.call("run_sql", {"query": "SELECT nope FROM invoices"})
+
+    assert result["error"].startswith("The database rejected the query")
+    assert "nope" in result["error"]
+
+
+# --- Lookups and the three-way match --------------------------------------------
+
+
+def test_get_invoice_includes_lines_and_balance(toolbox):
+    paid = next(row for row in DATASET.invoices if row["status"] == "paid")
+
+    result = toolbox.call("get_invoice", {"invoice_id": paid["id"]})
+
+    assert result["invoice_number"] == paid["invoice_number"]
+    assert result["balance_due"] == "0.00"
+    assert result["lines"]
+    assert "error" in toolbox.call("get_invoice", {"invoice_id": 9999})
+
+
+def test_get_purchase_order_includes_lines_and_invoices(toolbox):
+    result = toolbox.call("get_purchase_order", {"po_number": "PO-0001"})
+
+    assert result["vendor_name"] == "Juniper Facilities"
+    assert [line["line_number"] for line in result["lines"]] == [1, 2, 3, 4]
+    assert [invoice["id"] for invoice in result["invoices"]] == [1]
+
+
+def test_three_way_match_finds_exactly_the_planted_mismatches(toolbox):
+    expected = {
+        "price_mismatch": "price_mismatch",
+        "quantity_mismatch": "quantity_not_received",
+        "duplicate_invoice": "duplicate_invoice",
+    }
+    for invoice in DATASET.invoices:
+        result = toolbox.call("three_way_match", {"invoice_id": invoice["id"]})
+        kinds = {issue["kind"] for issue in result["issues"]}
+        planted = PLANTED.get(invoice["id"]) or PLANTED.get(invoice["id"] + 1)
+        if planted == "duplicate_invoice" or PLANTED.get(invoice["id"]) in expected:
+            assert kinds == {expected[planted]}, invoice["id"]
+            assert result["matched"] is False
+        else:
+            assert result == {
+                "invoice_id": invoice["id"],
+                "invoice_number": invoice["invoice_number"],
+                "matched": True,
+                "issues": [],
+            }
+
+
+# --- Drafts ---------------------------------------------------------------------
+
+
+def invoice_with(kind: str) -> int:
+    return next(item.invoice_id for item in DATASET.exceptions if item.kind == kind)
+
+
+def test_payment_draft_carries_the_balance_and_changes_nothing(toolbox, engines):
+    before = business_rows(engines)
+    invoice_id = invoice_with("overdue")
+    total = DATASET.invoices[invoice_id - 1]["total"]
+
+    result = toolbox.call("draft_payment_approval", {"invoice_id": invoice_id})
+
+    assert result["draft"] == {
+        "type": "approve_payment",
+        "invoice_id": invoice_id,
+        "amount": str(total),
+    }
+    assert "person must approve" in result["note"]
+    assert business_rows(engines) == before
+
+
+def test_payment_draft_is_refused_for_a_mismatched_or_paid_invoice(toolbox):
+    mismatch = toolbox.call(
+        "draft_payment_approval", {"invoice_id": invoice_with("price_mismatch")}
+    )
+    paid = next(row["id"] for row in DATASET.invoices if row["status"] == "paid")
+
+    assert "fails the three-way match (price_mismatch)" in mismatch["error"]
+    assert (
+        "already paid"
+        in toolbox.call("draft_payment_approval", {"invoice_id": paid})["error"]
+    )
+
+
+def test_hold_and_vendor_drafts_validate_their_arguments(toolbox):
+    hold = toolbox.call(
+        "draft_invoice_hold",
+        {"invoice_id": invoice_with("price_mismatch"), "reason": "Price differs"},
+    )
+    vendor = toolbox.call(
+        "draft_vendor_status_change",
+        {"vendor_id": 1, "status": "on_hold", "reason": "Duplicate invoices"},
+    )
+
+    assert hold["draft"]["type"] == "hold_invoice"
+    assert vendor["draft"] == {
+        "type": "set_vendor_status",
+        "vendor_id": 1,
+        "status": "on_hold",
+        "reason": "Duplicate invoices",
+    }
+    for name, arguments in (
+        ("draft_invoice_hold", {"invoice_id": 1}),
+        ("draft_invoice_hold", {"invoice_id": "one", "reason": "Price differs"}),
+        (
+            "draft_vendor_status_change",
+            {"vendor_id": 1, "status": "deleted", "reason": "x"},
+        ),
+        (
+            "draft_vendor_status_change",
+            {"vendor_id": 1, "status": "active", "reason": "Fine"},
+        ),
+        ("get_invoice", {"invoice_id": 1, "extra": True}),
+        ("pay_everything", {}),
+    ):
+        assert "error" in toolbox.call(name, arguments), (name, arguments)

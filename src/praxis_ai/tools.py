@@ -1,0 +1,427 @@
+"""The agent's tools.
+
+Every tool takes validated arguments and one database connection that belongs
+to the read-only role, inside a read-only transaction with a statement timeout.
+No tool changes data. The draft tools return a proposed action and write nothing.
+"""
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Literal
+
+import sqlglot
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import Connection, Engine, text
+from sqlalchemy.exc import DBAPIError
+from sqlglot import exp
+
+from praxis_ai.actions import (
+    Action,
+    ApprovePayment,
+    HoldInvoice,
+    Reason,
+    SetVendorStatus,
+)
+from praxis_ai.models import VENDOR_STATUSES
+
+ROW_LIMIT = 50
+STATEMENT_TIMEOUT_MS = 5000
+
+# Anything that writes, locks or is not understood as a plain query.
+FORBIDDEN_NODES = (
+    exp.Insert,
+    exp.Update,
+    exp.Delete,
+    exp.Merge,
+    exp.Into,
+    exp.Lock,
+    exp.Command,
+    exp.Create,
+    exp.Drop,
+    exp.Alter,
+    exp.TruncateTable,
+)
+
+
+class ToolError(Exception):
+    """A refusal or failure, worded so the model can read it and try again."""
+
+
+class Arguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+def plain(value: object) -> object:
+    """Rows as JSON-ready values: dates and decimals become strings."""
+    return json.loads(json.dumps(value, default=str))
+
+
+# --- Guarded SQL ---------------------------------------------------------------
+
+
+class RunSql(Arguments):
+    query: str = Field(description="One PostgreSQL SELECT statement.")
+
+
+def guard_select(query: str) -> str:
+    """Return the query if it is exactly one read-only SELECT, else refuse.
+
+    This check gives the model a clear refusal. The read-only database role is
+    what actually makes writing impossible.
+    """
+    try:
+        statements = [s for s in sqlglot.parse(query, read="postgres") if s]
+    except sqlglot.errors.SqlglotError as error:
+        raise ToolError(f"The SQL could not be parsed: {error}") from error
+    if len(statements) != 1:
+        raise ToolError("Send exactly one SQL statement.")
+    statement = statements[0]
+    if not isinstance(statement, exp.Query) or statement.find(*FORBIDDEN_NODES):
+        raise ToolError("Only a single read-only SELECT statement is allowed.")
+    return statement.sql(dialect="postgres")
+
+
+def run_sql(connection: Connection, arguments: RunSql) -> dict:
+    query = guard_select(arguments.query)
+    # One extra row tells us whether the result was cut off.
+    result = connection.execute(
+        text(f"SELECT * FROM ({query}) AS guarded LIMIT {ROW_LIMIT + 1}")
+    )
+    rows = [list(row) for row in result]
+    return {
+        "columns": list(result.keys()),
+        "rows": plain(rows[:ROW_LIMIT]),
+        "row_count": min(len(rows), ROW_LIMIT),
+        "truncated": len(rows) > ROW_LIMIT,
+    }
+
+
+# --- Lookups -------------------------------------------------------------------
+
+
+class InvoiceId(Arguments):
+    invoice_id: int = Field(description="The invoices.id of the invoice.")
+
+
+class PurchaseOrderNumber(Arguments):
+    po_number: str = Field(description="For example PO-0007.")
+
+
+def _invoice_row(connection: Connection, invoice_id: int) -> dict:
+    row = connection.execute(
+        text(
+            "SELECT i.*, v.name AS vendor_name, v.status AS vendor_status, "
+            "po.po_number, "
+            "coalesce((SELECT sum(amount) FROM payments p "
+            "          WHERE p.invoice_id = i.id), 0) AS paid "
+            "FROM invoices i JOIN vendors v ON v.id = i.vendor_id "
+            "LEFT JOIN purchase_orders po ON po.id = i.purchase_order_id "
+            "WHERE i.id = :id"
+        ),
+        {"id": invoice_id},
+    ).first()
+    if row is None:
+        raise ToolError(f"There is no invoice with id {invoice_id}.")
+    return dict(row._mapping)
+
+
+def get_invoice(connection: Connection, arguments: InvoiceId) -> dict:
+    invoice = _invoice_row(connection, arguments.invoice_id)
+    lines = connection.execute(
+        text(
+            "SELECT line_number, description, quantity, unit_price "
+            "FROM invoice_lines WHERE invoice_id = :id ORDER BY line_number"
+        ),
+        {"id": arguments.invoice_id},
+    )
+    invoice["balance_due"] = invoice["total"] - invoice["paid"]
+    invoice["lines"] = [dict(row._mapping) for row in lines]
+    return plain(invoice)
+
+
+def get_purchase_order(connection: Connection, arguments: PurchaseOrderNumber) -> dict:
+    order = connection.execute(
+        text(
+            "SELECT po.*, v.name AS vendor_name FROM purchase_orders po "
+            "JOIN vendors v ON v.id = po.vendor_id WHERE po.po_number = :number"
+        ),
+        {"number": arguments.po_number},
+    ).first()
+    if order is None:
+        raise ToolError(f"There is no purchase order {arguments.po_number}.")
+    lines = connection.execute(
+        text(
+            "SELECT line_number, description, quantity, unit_price, "
+            "quantity_received FROM purchase_order_lines "
+            "WHERE purchase_order_id = :id ORDER BY line_number"
+        ),
+        {"id": order.id},
+    )
+    invoices = connection.execute(
+        text(
+            "SELECT id, invoice_number, total, status FROM invoices "
+            "WHERE purchase_order_id = :id ORDER BY id"
+        ),
+        {"id": order.id},
+    )
+    return plain(
+        {
+            **order._mapping,
+            "lines": [dict(row._mapping) for row in lines],
+            "invoices": [dict(row._mapping) for row in invoices],
+        }
+    )
+
+
+# --- Three-way match -----------------------------------------------------------
+
+
+def three_way_match(connection: Connection, arguments: InvoiceId) -> dict:
+    """Compare the invoice with what was ordered and what was received."""
+    invoice = _invoice_row(connection, arguments.invoice_id)
+    issues: list[dict] = []
+
+    if invoice["purchase_order_id"] is None:
+        issues.append({"kind": "no_purchase_order", "detail": "No order to match."})
+    lines = connection.execute(
+        text(
+            "SELECT il.line_number, il.quantity, il.unit_price, "
+            "pol.id AS order_line_id, pol.unit_price AS ordered_price, "
+            "pol.quantity_received "
+            "FROM invoice_lines il LEFT JOIN purchase_order_lines pol "
+            "ON pol.id = il.purchase_order_line_id "
+            "WHERE il.invoice_id = :id ORDER BY il.line_number"
+        ),
+        {"id": arguments.invoice_id},
+    )
+    for line in lines:
+        if line.order_line_id is None:
+            kind, detail = "line_not_on_order", "This line is on no purchase order."
+        elif line.unit_price != line.ordered_price:
+            kind = "price_mismatch"
+            detail = f"Billed at {line.unit_price}, ordered at {line.ordered_price}."
+        elif line.quantity > line.quantity_received:
+            kind = "quantity_not_received"
+            detail = f"Billed {line.quantity}, received {line.quantity_received}."
+        else:
+            continue
+        issues.append({"kind": kind, "line_number": line.line_number, "detail": detail})
+
+    duplicates = connection.scalars(
+        text(
+            "SELECT id FROM invoices WHERE vendor_id = :vendor_id "
+            "AND invoice_number = :number AND id <> :id ORDER BY id"
+        ),
+        {
+            "vendor_id": invoice["vendor_id"],
+            "number": invoice["invoice_number"],
+            "id": arguments.invoice_id,
+        },
+    ).all()
+    if duplicates:
+        issues.append(
+            {
+                "kind": "duplicate_invoice",
+                "detail": f"Same vendor and invoice number as invoice ids {duplicates}.",
+            }
+        )
+    return {
+        "invoice_id": arguments.invoice_id,
+        "invoice_number": invoice["invoice_number"],
+        "matched": not issues,
+        "issues": issues,
+    }
+
+
+# --- Drafts --------------------------------------------------------------------
+
+
+class HoldDraft(Arguments):
+    invoice_id: int
+    reason: Reason = Field(description="Why the invoice should not be paid yet.")
+
+
+class VendorStatusDraft(Arguments):
+    vendor_id: int
+    status: Literal[VENDOR_STATUSES]
+    reason: Reason
+
+
+def _draft(action: Action, summary: str) -> dict:
+    return {
+        "draft": json.loads(action.model_dump_json()),
+        "summary": summary,
+        "note": "Nothing has changed. A person must approve this action.",
+    }
+
+
+def draft_payment_approval(connection: Connection, arguments: InvoiceId) -> dict:
+    invoice = _invoice_row(connection, arguments.invoice_id)
+    balance = invoice["total"] - invoice["paid"]
+    if balance <= 0:
+        raise ToolError(f"Invoice {arguments.invoice_id} is already paid.")
+    if invoice["status"] == "on_hold":
+        raise ToolError(f"Invoice {arguments.invoice_id} is on hold.")
+    if invoice["vendor_status"] != "active":
+        raise ToolError(f"Vendor {invoice['vendor_name']} is not active.")
+    match = three_way_match(connection, arguments)
+    if not match["matched"]:
+        kinds = ", ".join(sorted({issue["kind"] for issue in match["issues"]}))
+        raise ToolError(
+            f"Invoice {arguments.invoice_id} fails the three-way match ({kinds}). "
+            "Payment cannot be proposed. Consider drafting a hold."
+        )
+    return _draft(
+        ApprovePayment(invoice_id=arguments.invoice_id, amount=balance),
+        f"Pay {balance} to {invoice['vendor_name']} "
+        f"for invoice {invoice['invoice_number']}.",
+    )
+
+
+def draft_invoice_hold(connection: Connection, arguments: HoldDraft) -> dict:
+    invoice = _invoice_row(connection, arguments.invoice_id)
+    if invoice["status"] in ("paid", "on_hold"):
+        raise ToolError(
+            f"Invoice {arguments.invoice_id} is already {invoice['status']}."
+        )
+    return _draft(
+        HoldInvoice(invoice_id=arguments.invoice_id, reason=arguments.reason),
+        f"Put invoice {invoice['invoice_number']} from {invoice['vendor_name']} "
+        f"on hold: {arguments.reason}",
+    )
+
+
+def draft_vendor_status_change(
+    connection: Connection, arguments: VendorStatusDraft
+) -> dict:
+    vendor = connection.execute(
+        text("SELECT name, status FROM vendors WHERE id = :id"),
+        {"id": arguments.vendor_id},
+    ).first()
+    if vendor is None:
+        raise ToolError(f"There is no vendor with id {arguments.vendor_id}.")
+    if vendor.status == arguments.status:
+        raise ToolError(f"Vendor {vendor.name} is already {vendor.status}.")
+    return _draft(
+        SetVendorStatus(**arguments.model_dump()),
+        f"Change vendor {vendor.name} from {vendor.status} to {arguments.status}: "
+        f"{arguments.reason}",
+    )
+
+
+# --- Toolbox -------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Tool:
+    name: str
+    description: str
+    arguments: type[Arguments]
+    run: Callable[[Connection, Arguments], dict]
+
+
+TOOLS = [
+    Tool(
+        "run_sql",
+        "Run one read-only SELECT on the accounts-payable database. Tables: "
+        "vendors(id, name, payment_terms_days, status), "
+        "purchase_orders(id, po_number, vendor_id, order_date, status), "
+        "purchase_order_lines(id, purchase_order_id, line_number, description, "
+        "quantity, unit_price, quantity_received), "
+        "invoices(id, invoice_number, vendor_id, purchase_order_id, invoice_date, "
+        "due_date, total, status), "
+        "invoice_lines(id, invoice_id, purchase_order_line_id, line_number, "
+        "description, quantity, unit_price), "
+        "payments(id, invoice_id, paid_on, amount). "
+        f"At most {ROW_LIMIT} rows are returned.",
+        RunSql,
+        run_sql,
+    ),
+    Tool(
+        "get_invoice",
+        "Get one invoice with its vendor, lines, amount paid and balance due.",
+        InvoiceId,
+        get_invoice,
+    ),
+    Tool(
+        "get_purchase_order",
+        "Get one purchase order with its lines, received quantities and invoices.",
+        PurchaseOrderNumber,
+        get_purchase_order,
+    ),
+    Tool(
+        "three_way_match",
+        "Check an invoice against its purchase order and the goods received. "
+        "Reports price mismatches, quantities not received and duplicate invoices.",
+        InvoiceId,
+        three_way_match,
+    ),
+    Tool(
+        "draft_payment_approval",
+        "Propose paying the balance of an invoice. Changes nothing. Refused when "
+        "the invoice fails the three-way match, is on hold or is already paid.",
+        InvoiceId,
+        draft_payment_approval,
+    ),
+    Tool(
+        "draft_invoice_hold",
+        "Propose putting an invoice on hold, with a reason. Changes nothing.",
+        HoldDraft,
+        draft_invoice_hold,
+    ),
+    Tool(
+        "draft_vendor_status_change",
+        "Propose setting a vendor to active, on_hold or blocked. Changes nothing.",
+        VendorStatusDraft,
+        draft_vendor_status_change,
+    ),
+]
+
+
+class Toolbox:
+    """Runs tools by name on the read-only engine and never raises to the caller."""
+
+    def __init__(self, readonly: Engine, tools: list[Tool] = TOOLS):
+        self.readonly = readonly
+        self.tools = {tool.name: tool for tool in tools}
+
+    def specs(self) -> list[dict]:
+        """Function definitions in the format chat models expect."""
+        return [
+            {
+                "type": "function",
+                "function": {
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": tool.arguments.model_json_schema(),
+                },
+            }
+            for tool in self.tools.values()
+        ]
+
+    def call(self, name: str, arguments: dict) -> dict:
+        """The tool's result, or {"error": reason} for the model to read."""
+        tool = self.tools.get(name)
+        if tool is None:
+            return {"error": f"Unknown tool {name!r}. Use one of {sorted(self.tools)}."}
+        try:
+            validated = tool.arguments.model_validate(arguments)
+        except ValidationError as error:
+            problems = "; ".join(
+                f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
+                for item in error.errors()
+            )
+            return {"error": f"Invalid arguments for {name}: {problems}"}
+        try:
+            with self.readonly.connect() as connection:
+                connection.execute(text("SET TRANSACTION READ ONLY"))
+                connection.execute(
+                    text(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}")
+                )
+                return tool.run(connection, validated)
+        except ToolError as error:
+            return {"error": str(error)}
+        except DBAPIError as error:
+            reason = str(error.orig).strip().splitlines()[0]
+            return {"error": f"The database rejected the query: {reason}"}

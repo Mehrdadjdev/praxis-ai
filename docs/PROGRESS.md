@@ -1,5 +1,42 @@
 # Praxis AI progress
 
+## 2026-12-19 · Phase 3 complete
+
+### Completed and verified
+
+- `src/praxis_ai/tools.py` defines seven tools with Pydantic arguments: `run_sql`, `get_invoice`, `get_purchase_order`, `three_way_match`, `draft_payment_approval`, `draft_invoice_hold` and `draft_vendor_status_change`.
+- `Toolbox.call` runs a tool on a connection of the read-only role, inside a read-only transaction with a 5 second statement timeout. It returns the result or `{"error": reason}` and never raises, so the model can read a refusal and try again.
+- `run_sql` accepts exactly one SELECT. It parses the statement with sqlglot and refuses writes, DDL, locks, `SELECT INTO` and anything it does not recognise. It wraps the query in an outer `LIMIT` and returns at most 50 rows with a `truncated` flag.
+- `three_way_match` compares an invoice with its order and the goods received, and reports price mismatches, quantities not received and duplicate invoices.
+- The draft tools return a typed action from `src/praxis_ai/actions.py` and write nothing. A payment draft is refused when the invoice fails the three-way match, is on hold, is paid or belongs to an inactive vendor.
+- `src/praxis_ai/mcp_server.py` serves the same seven tools over MCP on standard input and output.
+
+### Decisions
+
+- **Two layers stop writes.** The SQL guard gives the model a clear refusal. The database role is what makes writing impossible: `SELECT nextval('vendors_id_seq')` passes the guard as a plain SELECT, and PostgreSQL rejects it.
+- **The row limit wraps the query.** `SELECT * FROM (query) AS guarded LIMIT 51` bounds the work in the database whatever the model wrote, and the extra row shows whether the result was cut off.
+- **One draft tool per action.** Three tools with flat arguments are easier for a small model than one tool with a union payload. Each returns one of the three typed actions.
+- **Code decides what may be proposed.** The model cannot draft a payment for an invoice that fails the match. It is told why and pointed at a hold.
+- **One toolbox, two ways in.** The agent will call the `Toolbox` in process. MCP clients reach the same toolbox through the server. Both use the same schemas and the same read-only connection.
+
+### Verification results
+
+| Command | Result |
+| --- | --- |
+| `uv run pytest -q -W error` | 59 passed with warnings treated as errors. |
+| `uv run ruff check .` and `uv run ruff format --check .` | Passed. |
+
+Phase 3 acceptance check:
+
+- **Refusing writes.** `test_guard_refuses_anything_that_is_not_a_plain_select` covers 13 statements, including a deleting CTE, `SELECT INTO`, `FOR UPDATE` and `COPY`. `test_sql_tool_refuses_writes_and_changes_nothing` compares the rows before and after.
+- **Refusing multiple statements.** `test_guard_refuses_more_or_less_than_one_statement`.
+- **Bounding results.** `test_sql_tool_bounds_an_unbounded_result` returns 50 of 100 invoice lines with `truncated` set. `test_sql_tool_stops_a_slow_query` shows the statement timeout.
+- **MCP.** `test_mcp_client_lists_the_tools_and_calls_each_one` starts the server as a subprocess, lists seven tools and completes one call to each over standard input and output.
+
+### Next step
+
+Start Phase 4: the LangGraph workflow that calls these tools within a step budget and stores its trajectory.
+
 ## 2026-12-19 · Phase 2 complete
 
 ### Completed and verified
@@ -41,10 +78,6 @@ Phase 2 acceptance check:
 
 - **Field accuracy on a versioned set.** The table above, reproducible with the two commands.
 - **Invalid output does not reach the database.** `test_output_failing_validation_never_reaches_the_database` and `test_unknown_purchase_order_never_reaches_the_database` end with zero rows in `invoice_extractions`.
-
-### Next step
-
-Start Phase 3: the guarded SQL tool, the lookup and three-way match tools, and an MCP server that serves them.
 
 ## 2026-12-19 · Phase 1 complete
 

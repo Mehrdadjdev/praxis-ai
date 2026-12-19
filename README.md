@@ -2,7 +2,7 @@
 
 Praxis AI is an accounts-payable operations agent. It reads invoices, queries a business database, calls tools, writes reports and asks a person to approve every action that changes data.
 
-**Status: Phase 2 complete.** The database, the synthetic data and validated invoice extraction exist. The diagram shows the intended design, and [the progress log](docs/PROGRESS.md) records what is built and verified.
+**Status: Phase 3 complete.** The database, the synthetic data, validated invoice extraction and the typed tools with their MCP server exist. The diagram shows the intended design, and [the progress log](docs/PROGRESS.md) records what is built and verified.
 
 [Roadmap](docs/ROADMAP.md) · [Progress](docs/PROGRESS.md) · [Engineering guide](AGENTS.md)
 
@@ -11,7 +11,8 @@ flowchart LR
   User[Request] --> Agent[LangGraph workflow]
   Docs[Invoice PDF or text] --> Extract[Schema-constrained extraction]
   Extract --> Agent
-  Agent -->|MCP| Tools[Typed tools]
+  Agent --> Tools[Typed tools]
+  Client[MCP client] -->|MCP| Tools
   Tools --> SQL[Guarded SQL, read-only role]
   Tools --> Match[Three-way match]
   Tools --> Draft[Draft action]
