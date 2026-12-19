@@ -176,10 +176,11 @@ class Agent:
             "step": number,
             "model_calls": state["model_calls"] + 1,
         }
-        problem = None
         if calls:
-            pass
-        elif not content.strip():
+            return changes
+
+        problem = None
+        if not content.strip():
             problem = "Your reply was empty. Call a tool, or answer the question."
         elif ungrounded:
             problem = (
@@ -188,17 +189,19 @@ class Agent:
                 "sum or a difference, get it with run_sql. Then give your answer "
                 "again."
             )
-        if problem and state["corrections"] < MAX_CORRECTIONS:
+        # .get: a run paused before this key existed can still be resumed.
+        corrections = state.get("corrections", 0)
+        if problem and corrections < MAX_CORRECTIONS:
             changes["messages"].append(
                 {"role": "user", "content": f"[Check] {problem}"}
             )
-            changes["corrections"] = state["corrections"] + 1
-        elif not calls and not content.strip():
+            changes["corrections"] = corrections + 1
+        elif not content.strip():
             # No answer after being asked again is a failure, not a completed run.
             changes["status"] = "failed"
-        elif not calls:
-            # An answer that could not be put right stands, with the amounts
-            # flagged in its step for the reader.
+        else:
+            # The answer stands. One that could not be put right keeps the
+            # flagged amounts in its step for the reader.
             changes |= {"status": "completed", "answer": content}
         return changes
 
@@ -243,7 +246,7 @@ class Agent:
                         )
                         result = result | {"approval_id": approval_id}
             if "error" in result:
-                if signature in state["failed_calls"] + failed:
+                if signature in state.get("failed_calls", []) + failed:
                     # A model can get stuck sending one failing call. Say so.
                     result = {
                         "error": f"{result['error']} You sent exactly this call "
