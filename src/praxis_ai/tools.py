@@ -65,6 +65,7 @@ CLOCK_FUNCTIONS = {
     "transaction_timestamp",
     "timeofday",
 }
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
 STRAIGHT_QUOTES = str.maketrans("\u2018\u2019\u201c\u201d", "''\"\"")
 CLOCK_WORDS = re.compile(r"\b(current_date|current_timestamp|now\s*\()", re.IGNORECASE)
 
@@ -100,7 +101,10 @@ def guard_select(query: str) -> str:
     try:
         statements = [s for s in sqlglot.parse(query, read="postgres") if s]
     except sqlglot.errors.SqlglotError as error:
-        raise ToolError(f"The SQL could not be parsed: {error}") from error
+        # sqlglot underlines the place with terminal colour codes.
+        raise ToolError(
+            f"The SQL could not be parsed: {ANSI.sub('', str(error))}"
+        ) from error
     if len(statements) != 1:
         raise ToolError("Send exactly one SQL statement.")
     statement = statements[0]

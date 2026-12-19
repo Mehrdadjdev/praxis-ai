@@ -62,6 +62,14 @@ def test_guard_refuses_more_or_less_than_one_statement(query):
         guard_select(query)
 
 
+def test_a_parse_error_reaches_the_model_without_terminal_colour_codes():
+    with pytest.raises(ToolError) as error:
+        guard_select("SELECT total FROM invoices WHERE status !=")
+
+    assert "could not be parsed" in str(error.value)
+    assert "\x1b" not in str(error.value)
+
+
 def test_guard_accepts_selects_with_joins_ctes_and_unions():
     for query in (
         "SELECT count(*) FROM invoices WHERE status <> 'paid'",
