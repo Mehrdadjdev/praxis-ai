@@ -90,6 +90,9 @@ class ModelSettings(BaseSettings):
     # one, never, or only on the call after something went wrong. Reasoning is
     # the slow part of a call, and the last choice pays for it only when needed.
     reasoning: Literal["always", "on_error", "never"] = "always"
+    # Fixed, so that the same question gets the same reply. The benchmark
+    # changes it to see how much the scores move from one seed to another.
+    seed: int = 42
 
 
 class OllamaModel:
@@ -102,6 +105,7 @@ class OllamaModel:
         self.name = settings.name
         self.keep_alive = settings.keep_alive
         self.reasoning = settings.reasoning
+        self.options = GENERATION_OPTIONS | {"seed": settings.seed}
         self._can_think: bool | None = None
         self.client = httpx.Client(
             base_url=str(settings.base_url),
@@ -142,7 +146,7 @@ class OllamaModel:
             # field and keeps it out of `content`. Schema-constrained replies
             # need no reasoning.
             "think": bool(tools) and self.reasons(careful),
-            "options": GENERATION_OPTIONS,
+            "options": self.options,
             "keep_alive": self.keep_alive,
         }
         if schema is not None:

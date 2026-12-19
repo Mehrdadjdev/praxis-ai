@@ -38,7 +38,7 @@ def test_schema_is_sent_as_the_reply_format_without_reasoning():
     assert path == "/api/chat"
     assert body["format"] == {"type": "object"}
     assert body["think"] is False
-    assert body["options"]["temperature"] == 0
+    assert body["options"] == {"temperature": 0, "seed": 42, "num_ctx": 8192}
     assert body["keep_alive"] == "30m"
     assert "tools" not in body
 
@@ -135,3 +135,18 @@ def test_a_model_that_cannot_reason_is_never_asked_to():
     model.chat(MESSAGES, tools=TOOLS, careful=True)
 
     assert requests[-1][1]["think"] is False
+
+
+def test_the_seed_is_a_setting():
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json={"message": {"role": "assistant"}})
+
+    model = OllamaModel(
+        ModelSettings(name="test-model", seed=7), transport=httpx.MockTransport(handler)
+    )
+    model.chat(MESSAGES)
+
+    assert requests[0]["options"]["seed"] == 7

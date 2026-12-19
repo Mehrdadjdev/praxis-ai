@@ -246,7 +246,7 @@ def evaluate(
         "dataset": tasks_path.as_posix(),
         "seed": DEFAULT_SEED,
         "model": model.name,
-        "options": GENERATION_OPTIONS
+        "options": getattr(model, "options", GENERATION_OPTIONS)
         | {"reasoning": getattr(model, "reasoning", None)},
         "code": code_version(),
         "summary": summarise(results),
