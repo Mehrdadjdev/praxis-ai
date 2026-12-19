@@ -365,17 +365,29 @@ def test_a_reference_that_fits_no_row_or_several_is_refused_with_the_choices(too
     )
 
 
-def test_a_rejected_query_comes_back_with_a_way_to_put_it_right(toolbox):
-    alias = toolbox.call(
+def test_a_select_list_name_in_having_is_read_as_its_expression(toolbox):
+    repaired = toolbox.call(
         "run_sql",
         {
             "query": "SELECT invoice_number, COUNT(*) AS cnt FROM invoices "
-            "GROUP BY invoice_number HAVING cnt > 1"
+            "GROUP BY invoice_number HAVING cnt > 1 ORDER BY invoice_number"
         },
     )
-    assert "'cnt' is a name given in the SELECT list" in alias["error"]
-    assert "HAVING count(*) > 1" in alias["error"]
 
+    assert repaired["rows"] == [
+        ["INV-03-0008", 2],
+        ["INV-10-0026", 2],
+        ["INV-11-0021", 2],
+    ]
+    assert "'cnt' in WHERE or HAVING was read as the expression" in repaired["note"]
+    # A name that is nowhere in the SELECT list is still an error.
+    unknown = toolbox.call(
+        "run_sql", {"query": "SELECT count(*) AS n FROM invoices HAVING m > 1"}
+    )
+    assert 'column "m" does not exist' in unknown["error"]
+
+
+def test_a_rejected_query_comes_back_with_postgresqls_hint(toolbox):
     # PostgreSQL's own hint is passed on.
     misspelt = toolbox.call("run_sql", {"query": "SELECT totl FROM invoices"})
     assert 'column "totl" does not exist' in misspelt["error"]

@@ -164,19 +164,27 @@ def _unknown_status(statement: exp.Expression) -> str | None:
 
 def run_sql(connection: Connection, arguments: RunSql) -> dict:
     query = guard_select(arguments.query)
-    # One extra row tells us whether the result was cut off.
+    notes = []
     try:
-        result = connection.execute(
-            text(f"SELECT * FROM ({query}) AS guarded LIMIT {ROW_LIMIT + 1}")
-        )
+        # A savepoint, so that the connection survives a query that fails.
+        with connection.begin_nested():
+            result = _limited(connection, query)
     except DBAPIError as error:
-        if (alias := _misused_alias(query, error)) is not None:
-            raise ToolError(
-                f"'{alias}' is a name given in the SELECT list. PostgreSQL does "
-                "not accept such a name in WHERE or HAVING: repeat the expression "
-                "there, for example HAVING count(*) > 1."
-            ) from error
-        raise
+        alias = _misused_alias(query, error)
+        if alias is None:
+            raise
+        # The model used a SELECT-list name where PostgreSQL wants the expression,
+        # a habit from other databases. What it meant is not in doubt, so the
+        # code puts the expression in and says so.
+        result = _limited(connection, _inline_alias(query, alias))
+        notes.append(
+            f"'{alias}' in WHERE or HAVING was read as the expression it names "
+            "in the SELECT list."
+        )
+    if CLOCK_WORDS.search(arguments.query):
+        notes.append(
+            f"The current date was read as {AS_OF.isoformat()}, today in this data."
+        )
     rows = [list(row) for row in result]
     answer = {
         "columns": list(result.keys()),
@@ -184,11 +192,33 @@ def run_sql(connection: Connection, arguments: RunSql) -> dict:
         "row_count": min(len(rows), ROW_LIMIT),
         "truncated": len(rows) > ROW_LIMIT,
     }
-    if CLOCK_WORDS.search(arguments.query):
-        answer["note"] = (
-            f"The current date was read as {AS_OF.isoformat()}, today in this data."
-        )
+    if notes:
+        answer["note"] = " ".join(notes)
     return answer
+
+
+def _limited(connection: Connection, query: str):
+    # One extra row tells us whether the result was cut off.
+    return connection.execute(
+        text(f"SELECT * FROM ({query}) AS guarded LIMIT {ROW_LIMIT + 1}")
+    )
+
+
+def _inline_alias(query: str, alias: str) -> str:
+    """The query with the alias replaced, in WHERE and HAVING, by its expression."""
+    statement = sqlglot.parse_one(query, read="postgres")
+    named = {node.alias.lower(): node.this for node in statement.find_all(exp.Alias)}[
+        alias.lower()
+    ]
+    misplaced = [
+        column
+        for clause in statement.find_all(exp.Where, exp.Having)
+        for column in clause.find_all(exp.Column)
+        if not column.table and column.name.lower() == alias.lower()
+    ]
+    for column in misplaced:
+        column.replace(named.copy())
+    return statement.sql(dialect="postgres")
 
 
 def _misused_alias(query: str, error: DBAPIError) -> str | None:
