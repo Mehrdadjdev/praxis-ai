@@ -98,6 +98,8 @@ class State(TypedDict):
     approval_id: int | None
     # Whether the model has already been asked once to correct its amounts.
     corrected: bool
+    # Tool calls that returned an error, to notice one that is sent again.
+    failed_calls: Annotated[list[str], operator.add]
 
 
 class Agent:
@@ -198,8 +200,10 @@ class Agent:
         messages = []
         number = state["step"]
         approval_id = None
+        failed: list[str] = []
         for call in state["messages"][-1]["tool_calls"]:
             name, arguments = call["function"]["name"], call["function"]["arguments"]
+            signature = json.dumps([name, arguments], sort_keys=True)
             if approval_id is not None:
                 result = {
                     "error": "Not run. An action is waiting for a person's decision."
@@ -226,11 +230,25 @@ class Agent:
                             connection, state["run_id"], number, result
                         )
                         result = result | {"approval_id": approval_id}
+            if "error" in result:
+                if signature in state["failed_calls"] + failed:
+                    # A model can get stuck sending one failing call. Say so.
+                    result = {
+                        "error": f"{result['error']} You sent exactly this call "
+                        "before and it failed the same way. Change it, or answer "
+                        "with what you have."
+                    }
+                failed.append(signature)
             self._record(state, number, "tool", name, arguments, result)
             messages.append(
                 {"role": "tool", "tool_name": name, "content": json.dumps(result)}
             )
-        return {"messages": messages, "step": number, "approval_id": approval_id}
+        return {
+            "messages": messages,
+            "step": number,
+            "approval_id": approval_id,
+            "failed_calls": failed,
+        }
 
     def _after_tools(self, state: State) -> str:
         return "approval" if state["approval_id"] is not None else "model"
@@ -328,6 +346,7 @@ class Agent:
             "answer": None,
             "approval_id": None,
             "corrected": False,
+            "failed_calls": [],
         }
         return self._advance(run_id, state)
 

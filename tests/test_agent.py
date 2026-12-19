@@ -240,3 +240,26 @@ def test_a_miscopied_amount_is_sent_back_once_and_then_flagged(make_agent):
     assert run["status"] == "completed"
     assert run["answer"] == "The balance is 888.88."
     assert run["steps"][-1]["result"]["ungrounded_amounts"] == ["888.88"]
+
+
+def test_a_failing_call_sent_again_is_answered_with_a_warning(make_agent):
+    broken = "SELECT nope FROM invoices"
+    agent = make_agent(
+        [
+            tool_call("run_sql", query=broken),
+            tool_call("run_sql", query=broken),
+            tool_call("run_sql", query="SELECT count(*) FROM invoices"),
+            "There are 39 invoices.",
+        ]
+    )
+
+    run = agent.start("How many invoices are there?")
+
+    first, second, third = (
+        step["result"] for step in run["steps"] if step["kind"] == "tool"
+    )
+    assert "exactly this call before" not in first["error"]
+    assert "nope" in second["error"]
+    assert "You sent exactly this call before" in second["error"]
+    assert third["rows"] == [[39]]
+    assert run["status"] == "completed"
