@@ -18,6 +18,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 VENDOR_STATUSES = ("active", "on_hold", "blocked")
 PURCHASE_ORDER_STATUSES = ("open", "closed")
 INVOICE_STATUSES = ("received", "approved", "on_hold", "paid")
+APPROVAL_STATUSES = ("pending", "approved", "rejected")
 RUN_STATUSES = (
     "running",
     "awaiting_approval",
@@ -121,6 +122,8 @@ class Payment(Base):
     invoice_id: Mapped[int] = mapped_column(ForeignKey("invoices.id"), index=True)
     paid_on: Mapped[date]
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    # The approval that authorised this payment. Empty only for seeded history.
+    approval_id: Mapped[int | None] = mapped_column(ForeignKey("approvals.id"))
 
 
 class InvoiceExtraction(Base):
@@ -177,6 +180,58 @@ class RunStep(Base):
     name: Mapped[str | None] = mapped_column(String(100))
     arguments: Mapped[dict | None] = mapped_column(JSONB)
     result: Mapped[dict | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class Approval(Base):
+    """One action the agent proposed, and what a person decided about it."""
+
+    __tablename__ = "approvals"
+    __table_args__ = (
+        CheckConstraint(_one_of("status", APPROVAL_STATUSES), "status"),
+        UniqueConstraint("run_id", "step"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
+    # The run step in which the action was drafted.
+    step: Mapped[int]
+    # The payload that will run if approved. A reviewer may edit it.
+    action: Mapped[dict] = mapped_column(JSONB)
+    # The payload exactly as the agent proposed it. Never changed.
+    proposed: Mapped[dict] = mapped_column(JSONB)
+    summary: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    decided_by: Mapped[str | None] = mapped_column(String(100))
+    reason: Mapped[str | None] = mapped_column(Text)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class AuditRecord(Base):
+    """The outcome of one approval: who asked, who decided, what ran.
+
+    One row per approval. The application role can insert rows and cannot change
+    or delete them.
+    """
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    approval_id: Mapped[int] = mapped_column(ForeignKey("approvals.id"), unique=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"))
+    requested_by: Mapped[str] = mapped_column(String(100))
+    decided_by: Mapped[str] = mapped_column(String(100))
+    # approved, edited or rejected
+    decision: Mapped[str] = mapped_column(String(20))
+    action: Mapped[dict] = mapped_column(JSONB)
+    # executed, not_executed or failed
+    outcome: Mapped[str] = mapped_column(String(20))
+    detail: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

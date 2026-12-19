@@ -2,7 +2,7 @@
 
 Praxis AI is an accounts-payable operations agent. It reads invoices, queries a business database, calls tools, writes reports and asks a person to approve every action that changes data.
 
-**Status: Phase 4 complete.** The agent runs multi-step tasks with its typed tools, stores every step and builds reports with traceable figures. Human approval is next. The diagram shows the intended design, and [the progress log](docs/PROGRESS.md) records what is built and verified.
+**Status: Phase 5 complete.** The agent runs multi-step tasks with its typed tools, stores every step, builds reports with traceable figures and pauses for a person before any action changes data. Evaluation and the review screen are next. The diagram shows the intended design, and [the progress log](docs/PROGRESS.md) records what is built and verified.
 
 [Roadmap](docs/ROADMAP.md) · [Progress](docs/PROGRESS.md) · [Engineering guide](AGENTS.md)
 
@@ -51,7 +51,7 @@ PostgreSQL listens on `127.0.0.1:5433`. The tests need no model. Everything belo
 
 ```sh
 uv run python -m praxis_ai.agent "Which invoices are overdue, and do they match their orders?"
-uv run fastapi dev src/praxis_ai/main.py           # POST /runs, GET /runs/{id}, GET /reports/{kind}
+uv run fastapi dev src/praxis_ai/main.py           # POST /runs, GET /approvals, POST /approvals/{id}/decision
 uv run python -m praxis_ai.extraction_eval --model qwen3:4b
 uv run python -m praxis_ai.tool_call_eval --model qwen3:4b
 ```

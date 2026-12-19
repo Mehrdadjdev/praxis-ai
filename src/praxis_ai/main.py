@@ -1,10 +1,12 @@
 from collections.abc import Iterator
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from praxis_ai import approvals
 from praxis_ai.agent import Agent, open_agent
+from praxis_ai.approvals import ApprovalError, Decision
 from praxis_ai.llm import OllamaModel
 from praxis_ai.reports import ReportKind
 
@@ -52,3 +54,24 @@ def get_run(run_id: str, agent: AgentDependency) -> dict:
 def get_report(kind: ReportKind, agent: AgentDependency) -> dict:
     """A report in which every figure carries the query that produced it."""
     return agent.toolbox.call("build_report", {"kind": kind})
+
+
+@app.get("/approvals")
+def list_approvals(
+    agent: AgentDependency,
+    status: Literal["pending", "approved", "rejected"] | None = None,
+) -> list[dict]:
+    """Proposed actions, optionally only those waiting for a decision."""
+    with agent.app.connect() as connection:
+        return approvals.list_approvals(connection, status)
+
+
+@app.post("/approvals/{approval_id}/decision")
+def decide(approval_id: int, decision: Decision, agent: AgentDependency) -> dict:
+    """Approve, reject or edit a proposed action, then continue its run."""
+    try:
+        return agent.decide(approval_id, decision)
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from error
+    except ApprovalError as error:
+        raise HTTPException(409, str(error)) from error

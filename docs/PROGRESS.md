@@ -1,5 +1,54 @@
 # Praxis AI progress
 
+## 2026-12-19 · Phase 5 complete
+
+### Completed and verified
+
+- When a tool returns a draft, the `tools` node stores it in `approvals` as pending and the graph moves to an `approval` node. That node calls LangGraph's `interrupt`, which saves the state and stops the run with status `awaiting_approval`.
+- `src/praxis_ai/approvals.py` holds the three steps of an action. `propose` stores the draft. `decide` records approve, reject or edit on a pending approval. `apply_decision` runs an approved action and writes the audit record.
+- `apply_decision` is the only code that changes business data. It reads the payload from the approval row, locks that row, and does nothing if an audit record already exists.
+- `POST /approvals/{id}/decision` records the decision and resumes the run. `GET /approvals?status=pending` lists what is waiting. A second decision on the same approval returns HTTP 409.
+- An edit may change an amount, a reason or a status. It may not change the action type or its target. The approval keeps the payload as proposed beside the payload as approved.
+- `audit_log` has one row per decided approval with the requester, the reviewer, the decision, the payload and the outcome. The application role can insert into it and cannot update, delete or truncate it.
+- A payment row now carries the id of the approval that authorised it.
+
+### Real run on the seeded data
+
+`qwen3:4b`, task: "Invoice 5 is overdue. Check it against its order and, if it is fine, propose paying it."
+
+1. `get_invoice`, `three_way_match`, `draft_payment_approval`. The run paused after 34 s with one pending approval for 12350.00.
+2. A new agent object with new connections approved it. The run resumed, executed the payment and answered in 9 s.
+3. The database then held one payment for invoice 5 with `approval_id` 1, the invoice as `paid`, and one audit row: requested by `agent:qwen3:4b`, approved, executed.
+
+On the first attempt the model checked the invoice and then wrote "I propose paying" without calling the draft tool, so nothing was proposed. One line was added to the system prompt: an action is proposed only by calling its draft tool. The run above is the second attempt.
+
+### Decisions
+
+- **The interrupt is the first line of its node.** A resumed node starts again from the top, so anything before `interrupt` would run twice. The approval is stored in the node before it, and the action runs in the lines after it.
+- **The decision is read from the database.** The resume value carries nothing. What runs is the payload in the approval row at that moment.
+- **Once-only by row lock and audit record.** `apply_decision` locks the approval row and looks for its audit record in the same transaction. A second call, a second resume or a crash between decision and resume cannot run the action again.
+- **An approved action can still fail.** If the invoice was paid in the meantime, the action changes nothing, the audit record says `failed` with the reason, and the model is told.
+- **One proposal at a time.** If the model drafts two actions in one reply, the second is not run and the model is told why.
+
+### Verification results
+
+| Command | Result |
+| --- | --- |
+| `uv run pytest -q -W error` | 96 passed with warnings treated as errors. |
+| `uv run ruff check .` and `uv run ruff format --check .` | Passed. |
+| `uv run alembic check` | No new upgrade operations. |
+
+Phase 5 acceptance check:
+
+- **No change without a matching approval.** `test_no_change_to_business_data_exists_without_a_matching_approval` approves a payment, a hold and a vendor change, rejects two more, then accounts for every changed row by an executed audit record with the same payload.
+- **A rejected action never runs.** `test_a_rejected_action_never_runs` compares all business rows before and after.
+- **Resume after restart.** `test_a_run_resumes_in_a_new_process_and_executes_the_approved_action` pauses with one agent and resumes with another that shares nothing with it except PostgreSQL.
+- **Approving twice executes once.** `test_approving_twice_executes_once` covers a second decision, a second `apply_decision` and a second resume. The API test shows the HTTP 409.
+
+### Next step
+
+Start Phase 6: the versioned task set, the benchmark command, MLflow tracking and the review screen.
+
 ## 2026-12-19 · Phase 4 complete
 
 ### Completed and verified
@@ -57,10 +106,6 @@ Phase 4 acceptance check:
 - **Three tool calls with a stored trajectory.** `test_three_tool_calls_complete_with_the_trajectory_stored` reads the three tool steps, their arguments and results back from `run_steps`. The second real run above did the same with `qwen3:4b`.
 - **Step budget.** `test_a_looping_run_stops_at_the_budget` ends as `budget_exhausted` after exactly 4 model calls with the budget set to 4.
 - **Report figures.** `test_each_report_figure_matches_its_recorded_query` runs every figure's recorded query again through the guarded SQL tool and compares, for all three reports.
-
-### Next step
-
-Start Phase 5: pause the run when a tool drafts an action, store the approval, and execute an approved action exactly once with an audit record.
 
 ## 2026-12-19 · Phase 3 complete
 

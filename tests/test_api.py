@@ -40,3 +40,33 @@ def test_report_endpoint_returns_figures_with_queries(client):
     assert [figure["value"] for figure in report["figures"]] == ["4", "3", "2", "3"]
     assert all(figure["query"].startswith("SELECT") for figure in report["figures"])
     assert client.get("/reports/weather").status_code == 422
+
+
+def test_an_action_is_approved_through_the_api_and_only_once(client):
+    client.replies = [tool_call("draft_payment_approval", invoice_id=5)]
+    run = client.post("/runs", json={"task": "Pay invoice 5."}).json()
+
+    assert run["status"] == "awaiting_approval"
+    (pending,) = client.get("/approvals", params={"status": "pending"}).json()
+    assert pending["run_id"] == run["id"]
+    assert pending["action"]["invoice_id"] == 5
+    url = f"/approvals/{pending['id']}/decision"
+
+    client.replies = ["Invoice 5 has been paid."]
+    assert (
+        client.post(url, json={"decision": "edit", "reviewer": "dana"}).status_code
+        == 422
+    )
+    decided = client.post(url, json={"decision": "approve", "reviewer": "dana"})
+    repeated = client.post(url, json={"decision": "approve", "reviewer": "dana"})
+
+    assert decided.status_code == 200
+    assert decided.json()["status"] == "completed"
+    assert decided.json()["steps"][2]["result"]["outcome"] == "executed"
+    assert repeated.status_code == 409
+    assert client.get("/approvals", params={"status": "pending"}).json() == []
+    assert len(client.get("/approvals").json()) == 1
+    missing = client.post(
+        "/approvals/9999/decision", json={"decision": "reject", "reviewer": "dana"}
+    )
+    assert missing.status_code == 404

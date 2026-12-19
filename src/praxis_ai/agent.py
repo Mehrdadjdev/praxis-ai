@@ -1,6 +1,10 @@
-"""The agent: a loop in which the model asks for tools until it can answer.
+r"""The agent: a loop in which the model asks for tools until it can answer.
 
     model -> tools -> model -> ... -> answer
+               \-> approval (pauses for a person) -> model
+
+When a tool drafts an action, the run stores it as a pending approval and
+pauses. It continues after a person has decided, in this process or another.
 
 LangGraph runs the loop and saves the state to PostgreSQL after every node.
 Each model reply and each tool call is also written to run_steps as it happens,
@@ -20,9 +24,12 @@ from typing import Annotated, TypedDict
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
 from sqlalchemy import Engine, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as upsert
 
+from praxis_ai import approvals
+from praxis_ai.approvals import ApprovalError, Decision
 from praxis_ai.db import DatabaseSettings, connection_string, create_database_engine
 from praxis_ai.llm import Model, ModelError, ModelSettings, OllamaModel
 from praxis_ai.models import Run, RunStep
@@ -45,6 +52,8 @@ Work in steps. Call a tool, read its result, then decide the next step.
 - Before proposing a payment, check the invoice with three_way_match.
 - You cannot change data. To pay, hold or change a vendor, call a draft tool.
   A person decides whether the drafted action runs.
+- An action is proposed only by calling its draft tool. Writing "I propose" in
+  your answer proposes nothing.
 - If a tool returns an error, read it, correct the call and try again.
 - When you have what you need, answer in a few plain sentences, without a tool call.
 """
@@ -58,6 +67,8 @@ class State(TypedDict):
     model_calls: int
     status: str
     answer: str | None
+    # The approval the run is waiting for, if any.
+    approval_id: int | None
 
 
 class Agent:
@@ -81,9 +92,11 @@ class Agent:
         graph = StateGraph(State)
         graph.add_node("model", self._call_model)
         graph.add_node("tools", self._run_tools)
+        graph.add_node("approval", self._await_approval)
         graph.add_edge(START, "model")
         graph.add_conditional_edges("model", self._after_model, ["tools", END])
-        graph.add_edge("tools", "model")
+        graph.add_conditional_edges("tools", self._after_tools, ["approval", "model"])
+        graph.add_edge("approval", "model")
         return graph
 
     def _call_model(self, state: State) -> dict:
@@ -131,16 +144,69 @@ class Agent:
     def _run_tools(self, state: State) -> dict:
         messages = []
         number = state["step"]
+        approval_id = None
         for call in state["messages"][-1]["tool_calls"]:
             name, arguments = call["function"]["name"], call["function"]["arguments"]
-            # A failing tool returns {"error": ...}. The model reads it and goes on.
-            result = self.toolbox.call(name, arguments)
+            if approval_id is not None:
+                result = {
+                    "error": "Not run. An action is waiting for a person's decision."
+                }
+            else:
+                # A failing tool returns {"error": ...}. The model reads it and goes on.
+                result = self.toolbox.call(name, arguments)
             number += 1
             self._record(state, number, "tool", name, arguments, result)
+            if "draft" in result:
+                # Store the proposal where a reviewer can see it. Nothing runs.
+                with self.app.begin() as connection:
+                    approval_id = approvals.propose(
+                        connection, state["run_id"], number, result
+                    )
+                result = result | {"approval_id": approval_id}
             messages.append(
                 {"role": "tool", "tool_name": name, "content": json.dumps(result)}
             )
-        return {"messages": messages, "step": number}
+        return {"messages": messages, "step": number, "approval_id": approval_id}
+
+    def _after_tools(self, state: State) -> str:
+        return "approval" if state["approval_id"] is not None else "model"
+
+    def _await_approval(self, state: State) -> dict:
+        # The first time, interrupt() saves the state and stops the run here.
+        # When the run is resumed, this node starts again from its first line and
+        # interrupt() returns instead of stopping. That is why nothing with an
+        # effect comes before it.
+        interrupt({"approval_id": state["approval_id"]})
+
+        # The decision is read from the database, not from the resume value, and
+        # an approved action runs once however often this line is reached.
+        outcome = approvals.apply_decision(self.app, state["approval_id"])
+        number = state["step"] + 1
+        self._record(
+            state,
+            number,
+            "approval",
+            outcome["action"]["type"],
+            outcome["action"],
+            {
+                key: outcome[key]
+                for key in ("decision", "decided_by", "outcome", "detail")
+            },
+        )
+        told = {
+            "executed": "A reviewer approved the action and it has been carried out.",
+            "not_executed": "A reviewer rejected the action. It was not carried out. "
+            "Do not propose it again.",
+            "failed": "A reviewer approved the action, but it could not be carried out.",
+        }[outcome["outcome"]]
+        detail = f" Detail: {outcome['detail']}" if outcome["detail"] else ""
+        return {
+            "messages": [
+                {"role": "user", "content": f"[Reviewer decision] {told}{detail}"}
+            ],
+            "step": number,
+            "approval_id": None,
+        }
 
     def _record(
         self,
@@ -185,8 +251,29 @@ class Agent:
             "model_calls": 0,
             "status": "running",
             "answer": None,
+            "approval_id": None,
         }
         return self._advance(run_id, state)
+
+    def decide(self, approval_id: int, decision: Decision) -> dict:
+        """Record a person's decision, then continue the run that was waiting."""
+        approval = approvals.decide(self.app, approval_id, decision)
+        return self.resume(approval["run_id"])
+
+    def resume(self, run_id: str) -> dict:
+        """Continue a paused run whose approval has been decided.
+
+        Safe to call again, for example after a crash between the decision and
+        the resume: the action still runs once.
+        """
+        run = self.get_run(run_id)
+        if run is None:
+            raise LookupError(f"There is no run {run_id}.")
+        if run["status"] != "awaiting_approval":
+            return run
+        if any(approval["status"] == "pending" for approval in run["approvals"]):
+            raise ApprovalError(f"Run {run_id} is still waiting for a decision.")
+        return self._advance(run_id, Command(resume=True))
 
     def _advance(self, run_id: str, graph_input: object) -> dict:
         config = {
@@ -196,7 +283,10 @@ class Agent:
         }
         try:
             state = self.graph.invoke(graph_input, config)
-            status, answer = state["status"], state["answer"]
+            # An interrupted run comes back with the interrupt in its state.
+            paused = "__interrupt__" in state
+            status = "awaiting_approval" if paused else state["status"]
+            answer = state["answer"]
         except Exception:
             status, answer = "failed", None
             self._finish(run_id, status, answer)
@@ -218,7 +308,7 @@ class Agent:
             )
 
     def get_run(self, run_id: str) -> dict | None:
-        """The run and its steps, as stored."""
+        """The run, its steps and its approvals, as stored."""
         with self.app.connect() as connection:
             run = connection.execute(select(Run).where(Run.id == run_id)).first()
             if run is None:
@@ -241,6 +331,11 @@ class Agent:
                 "status": run.status,
                 "answer": run.answer,
                 "steps": [dict(step._mapping) for step in steps],
+                "approvals": [
+                    approval
+                    for approval in approvals.list_approvals(connection)
+                    if approval["run_id"] == run_id
+                ],
             }
 
 
