@@ -68,6 +68,8 @@ def test_a_parse_error_reaches_the_model_without_terminal_colour_codes():
 
     assert "could not be parsed" in str(error.value)
     assert "\x1b" not in str(error.value)
+    # This is what is left of status != "paid" when the quote ends the JSON.
+    assert "single quotes" in str(error.value)
 
 
 def test_guard_accepts_selects_with_joins_ctes_and_unions():
