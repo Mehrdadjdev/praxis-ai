@@ -34,7 +34,7 @@ def audit(engines) -> list:
 def paused_run(make_agent, *calls) -> dict:
     """Start a run that drafts an action and stops for approval."""
     calls = calls or (tool_call("draft_payment_approval", invoice_id=5),)
-    run = make_agent(list(calls)).start("Handle this invoice.")
+    run = make_agent(list(calls)).start("Handle invoices 2, 5, 6 and 9 and vendor 3.")
     assert run["status"] == "awaiting_approval"
     return run
 

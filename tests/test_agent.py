@@ -3,7 +3,7 @@ import json
 import pytest
 from sqlalchemy import text
 
-from praxis_ai.agent import ungrounded_amounts
+from praxis_ai.agent import guessed_id, ungrounded_amounts
 from tests.conftest import tool_call
 
 OVERDUE_SQL = (
@@ -384,3 +384,60 @@ def test_a_model_stuck_on_one_failing_call_loses_its_tools_and_must_answer(
     assert kinds(run).count("run_sql") == 3
     assert run["status"] == "completed"
     assert run["answer"] == "I could not count the invoices."
+
+
+@pytest.mark.parametrize(
+    "task, arguments, refused",
+    [
+        ("Pay invoice 5.", {"invoice_id": 5}, False),
+        ("Is invoice 30 paid?", {"invoice_id": "30"}, False),
+        ("Hold INV-11-0002.", {"invoice_id": "INV-11-0002"}, False),
+        ("Block Kestrel Packaging.", {"vendor_id": "Kestrel Packaging"}, False),
+        ("Block vendor 3.", {"vendor_id": 3, "status": "blocked"}, False),
+        # Ids made up from an invoice number, a date or an amount.
+        ("Hold INV-11-0002.", {"invoice_id": 11}, True),
+        ("Hold INV-11-0002.", {"invoice_id": 2}, True),
+        ("Which invoices fell due on 2026-10-24?", {"invoice_id": 24}, True),
+        ("Who billed us 4366.00?", {"invoice_id": 4366}, True),
+        ("Block Kestrel Packaging.", {"vendor_id": 11}, True),
+    ],
+)
+def test_an_id_must_come_from_the_task_or_a_tool_result(task, arguments, refused):
+    messages = [
+        {"role": "system", "content": "Invoice 11 and vendor 11 do not count here."},
+        {"role": "user", "content": task},
+    ]
+
+    assert (guessed_id(arguments, messages) is not None) is refused
+
+
+def test_an_id_from_a_tool_result_is_accepted_and_a_guess_is_sent_back(make_agent):
+    agent = make_agent(
+        [
+            tool_call("three_way_match", invoice_id=11),
+            tool_call("three_way_match", invoice_id="INV-11-0002"),
+            tool_call("draft_invoice_hold", invoice_id=2, reason="Price differs"),
+        ]
+    )
+
+    run = agent.start("Hold INV-11-0002 if its price does not match the order.")
+
+    guess, by_number, hold = (s for s in run["steps"] if s["kind"] == "tool")
+    assert 'pass "INV-11-0002" as invoice_id' in guess["result"]["error"]
+    assert by_number["arguments"] == {"invoice_id": 2}
+    # Id 2 is now in a tool result, so the model may use it.
+    assert hold["result"]["draft"]["invoice_id"] == 2
+    assert run["status"] == "awaiting_approval"
+
+
+def test_a_repeated_failing_call_is_answered_by_asking_for_a_different_reply(
+    make_agent,
+):
+    broken = tool_call("run_sql", query="SELECT nope FROM invoices")
+    agent = make_agent(
+        [broken, broken, tool_call("run_sql", query="SELECT 1"), "It is 1."]
+    )
+
+    agent.start("How many invoices are there?")
+
+    assert [call["vary"] for call in agent.model.calls] == [0, 0, 1, 0]

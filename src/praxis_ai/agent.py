@@ -56,6 +56,8 @@ unpaid and its due_date is before today.
 
 Work in steps. Call a tool, read its result, then decide the next step.
 - Use the tools for every fact. Never guess a number, a name or an id.
+- "Invoice 30" means the invoice with id 30. An invoice number such as
+  INV-08-0005 is not an id: pass the number itself to a tool.
 - Name a vendor by its name, not by its id. Join vendors to get the name.
 - To find invoices, vendors or totals, use run_sql. For one invoice or one
   purchase order, use get_invoice or get_purchase_order.
@@ -95,6 +97,43 @@ def ungrounded_amounts(answer: str, messages: list[dict]) -> list[str]:
     return sorted(amount for amount in amounts if Decimal(amount) not in given)
 
 
+# Arguments that carry an id, and what the id names.
+ID_ARGUMENTS = {"invoice_id": "Invoice", "vendor_id": "Vendor"}
+INVOICE_NUMBER = re.compile(r"INV-\d{2}-\d{4}", re.IGNORECASE)
+
+
+def guessed_id(arguments: dict, messages: list[dict]) -> str | None:
+    """Why a call is refused, when it carries an id the model was never given.
+
+    An id must stand in the task or in a tool result. A model that is asked
+    about INV-11-0002 and calls a tool with invoice id 11 has made the id up
+    from the number, and would act on another invoice.
+    """
+    given = " ".join(m["content"] for m in messages if m["role"] in ("user", "tool"))
+    asked = " ".join(m["content"] for m in messages if m["role"] == "user")
+    for key, kind in ID_ARGUMENTS.items():
+        value = arguments.get(key)
+        if isinstance(value, bool) or not str(value).strip().isdigit():
+            continue
+        # The id as a number of its own: not inside 34006.80, 2026-10-24 or INV-11.
+        if re.search(rf"(?<![\w.-]){int(value)}(?![\w-]|\.\d)", given):
+            continue
+        refusal = f"{kind} id {value} is in neither the task nor a tool result."
+        numbers = INVOICE_NUMBER.findall(asked)
+        if key == "invoice_id" and numbers:
+            return (
+                f"{refusal} An invoice number is not an id. To work on "
+                f'{numbers[0]}, pass "{numbers[0]}" as invoice_id.'
+            )
+        if key == "invoice_id":
+            return f"{refusal} Find the invoice with run_sql first."
+        return (
+            f"{refusal} Pass the vendor's name as vendor_id, or find the id "
+            "with run_sql first."
+        )
+    return None
+
+
 class State(TypedDict):
     run_id: str
     messages: Annotated[list[dict], operator.add]
@@ -109,6 +148,9 @@ class State(TypedDict):
     corrections: int
     # Tool calls that returned an error, to notice one that is sent again.
     failed_calls: Annotated[list[str], operator.add]
+    # How often the last failing call had been sent before. The model is then
+    # asked for a different reply than the one it keeps giving.
+    repeats: int
     # Set when the model keeps sending one failing call. It then gets no tools.
     stuck: bool
 
@@ -157,6 +199,7 @@ class Agent:
                 # A stuck model must answer: it has no tool left to repeat.
                 tools=None if state.get("stuck") else self.toolbox.specs(),
                 careful=_went_wrong(state["messages"]),
+                vary=state.get("repeats", 0),
             )
         except ModelError as error:
             self._record(
@@ -238,7 +281,7 @@ class Agent:
         number = state["step"]
         approval_id = None
         failed: list[str] = []
-        stuck = False
+        repeats = 0
         for call in state["messages"][-1]["tool_calls"]:
             name, arguments = call["function"]["name"], call["function"]["arguments"]
             signature = json.dumps([name, arguments], sort_keys=True)
@@ -246,6 +289,10 @@ class Agent:
                 result = {
                     "error": "Not run. An action is waiting for a person's decision."
                 }
+            elif name in self.toolbox.tools and (
+                guess := guessed_id(arguments, state["messages"])
+            ):
+                result = {"error": guess}
             else:
                 # A failing tool returns {"error": ...}. The model reads it and goes on.
                 # The step records the arguments the tool actually ran with.
@@ -277,12 +324,13 @@ class Agent:
                         "before and it failed the same way. Change it, or answer "
                         "with what you have."
                     }
-                stuck = stuck or earlier >= MAX_REPEATS
+                repeats = max(repeats, earlier)
                 failed.append(signature)
             self._record(state, number, "tool", name, arguments, result)
             messages.append(
                 {"role": "tool", "tool_name": name, "content": json.dumps(result)}
             )
+        stuck = repeats >= MAX_REPEATS
         if stuck:
             # Telling it did not help, so the loop is ended by code: the next
             # reply is made without tools and has to be an answer.
@@ -299,6 +347,7 @@ class Agent:
             "step": number,
             "approval_id": approval_id,
             "failed_calls": failed,
+            "repeats": repeats,
             "stuck": stuck or state.get("stuck", False),
         }
 
@@ -399,6 +448,7 @@ class Agent:
             "approval_id": None,
             "corrections": 0,
             "failed_calls": [],
+            "repeats": 0,
             "stuck": False,
         }
         return self._advance(run_id, state)

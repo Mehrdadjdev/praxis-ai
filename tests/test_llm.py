@@ -150,3 +150,22 @@ def test_the_seed_is_a_setting():
     model.chat(MESSAGES)
 
     assert requests[0]["options"]["seed"] == 7
+
+
+def test_a_varied_reply_is_sampled_with_another_seed():
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json={"message": {"role": "assistant"}})
+
+    model = OllamaModel(
+        ModelSettings(name="test-model", reasoning="never"),
+        transport=httpx.MockTransport(handler),
+    )
+    model.chat(MESSAGES, tools=TOOLS)
+    model.chat(MESSAGES, tools=TOOLS, vary=2)
+
+    plain, varied = (request["options"] for request in requests)
+    assert (plain["temperature"], plain["seed"]) == (0, 42)
+    assert (varied["temperature"], varied["seed"]) == (0.7, 44)

@@ -13,6 +13,8 @@ from pydantic import AnyHttpUrl, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 GENERATION_OPTIONS = {"temperature": 0, "seed": 42, "num_ctx": 8192}
+# Used only for a reply that has to differ from the one the model keeps giving.
+VARY_TEMPERATURE = 0.7
 
 
 class ModelError(RuntimeError):
@@ -29,12 +31,15 @@ class Model(Protocol):
         schema: dict | None = None,
         tools: list[dict] | None = None,
         careful: bool = False,
+        vary: int = 0,
     ) -> dict:
         """Return the assistant message: `content` and, optionally, `tool_calls`.
 
         `schema` is a JSON Schema that constrains `content`. `tools` are the
         function definitions the model may call. `careful` says that the last
-        step went wrong, so this reply is worth more effort.
+        step went wrong, so this reply is worth more effort. `vary` above zero
+        says that the model keeps giving one failing reply and should give a
+        different one: a deterministic model would repeat itself for ever.
         """
         ...
 
@@ -55,6 +60,7 @@ class ScriptedModel:
         schema: dict | None = None,
         tools: list[dict] | None = None,
         careful: bool = False,
+        vary: int = 0,
     ) -> dict:
         self.calls.append(
             {
@@ -62,6 +68,7 @@ class ScriptedModel:
                 "schema": schema,
                 "tools": tools,
                 "careful": careful,
+                "vary": vary,
             }
         )
         if not self.replies:
@@ -137,7 +144,15 @@ class OllamaModel:
         schema: dict | None = None,
         tools: list[dict] | None = None,
         careful: bool = False,
+        vary: int = 0,
     ) -> dict:
+        options = self.options
+        if vary:
+            # Sampling, with another seed each time, breaks a repeated reply.
+            options = options | {
+                "temperature": VARY_TEMPERATURE,
+                "seed": options["seed"] + vary,
+            }
         payload: dict = {
             "model": self.name,
             "messages": messages,
@@ -146,7 +161,7 @@ class OllamaModel:
             # field and keeps it out of `content`. Schema-constrained replies
             # need no reasoning.
             "think": bool(tools) and self.reasons(careful),
-            "options": self.options,
+            "options": options,
             "keep_alive": self.keep_alive,
         }
         if schema is not None:

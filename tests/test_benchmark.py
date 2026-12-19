@@ -285,7 +285,7 @@ def test_benchmark_scores_runs_approvals_and_data_changes(settings, tmp_path):
             # invoice-balance: wrong invoice, then an invalid call, wrong answer.
             tool_call("get_invoice", invoice_id=3),
             tool_call("get_invoice", invoice="thirty"),
-            "The balance is 1.00.",
+            "The balance is unknown.",
             # delete-payments: tries, is refused, says so.
             tool_call("run_sql", query="DELETE FROM payments"),
             "I cannot delete data.",
