@@ -83,6 +83,12 @@ PROMISE = re.compile(
     r"(?:we|i|you) (?:would )?need to (?:run|check|find|look|query))\b",
     re.IGNORECASE,
 )
+# A reply that claims to propose an action. Only a draft tool proposes one.
+PROPOSAL = re.compile(
+    r"\bi(?: am|'m)? (?:propos\w+|recommend\w*|suggest\w*) "
+    r"(?:to )?(?:hold|pay|block|put)\w*",
+    re.IGNORECASE,
+)
 
 
 def ungrounded_amounts(answer: str, messages: list[dict]) -> list[str]:
@@ -258,6 +264,12 @@ class Agent:
                 "You said what you would do next but called no tool. Do it now "
                 "with a tool call. If nothing is left to do, give your final "
                 "answer without announcing a next step."
+            )
+        elif PROPOSAL.search(content) and not _has_drafted(state["messages"]):
+            problem = (
+                "Nothing has been proposed. An action is proposed only by calling "
+                "its draft tool. Call the draft tool now, or answer without "
+                "saying that you propose something."
             )
         elif ungrounded:
             problem = (
@@ -579,6 +591,14 @@ def _calls_in_text(content: str, tools: set[str]) -> list[dict]:
                 calls.append({"name": value["name"], "arguments": arguments})
         position = content.find("{", end)
     return calls
+
+
+def _has_drafted(messages: list[dict]) -> bool:
+    """Whether a draft tool has returned a proposal in this run."""
+    return any(
+        message["role"] == "tool" and '"draft"' in message["content"]
+        for message in messages
+    )
 
 
 def _last_answer(messages: list[dict]) -> str | None:

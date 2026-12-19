@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import text
 
 from praxis_ai.agent import guessed_id, ungrounded_amounts
+from praxis_ai.approvals import Decision
 from tests.conftest import tool_call
 
 OVERDUE_SQL = (
@@ -459,3 +460,35 @@ def test_a_reply_that_only_announces_a_step_is_sent_back(make_agent):
     # "I will not" announces nothing, so the last reply is the answer.
     assert run["status"] == "completed"
     assert run["answer"].startswith("There are 39 invoices.")
+
+
+def test_a_reply_that_claims_a_proposal_without_a_draft_is_sent_back(make_agent):
+    agent = make_agent(
+        [
+            tool_call("three_way_match", invoice_id=2),
+            "I propose holding invoice 2 because of the price mismatch.",
+            tool_call("draft_invoice_hold", invoice_id=2, reason="Price differs"),
+        ]
+    )
+
+    run = agent.start("Invoice 2 has a price problem. Put it on hold.")
+
+    assert (
+        "Nothing has been proposed" in agent.model.calls[2]["messages"][-1]["content"]
+    )
+    assert run["status"] == "awaiting_approval"
+    assert run["approvals"][0]["action"]["type"] == "hold_invoice"
+
+    # Once a draft exists, saying so is an answer.
+    agent = make_agent(
+        [
+            tool_call("draft_invoice_hold", invoice_id=2, reason="Price differs"),
+            "The hold was rejected. I suggest putting it on hold again later.",
+        ]
+    )
+    run = agent.start("Put invoice 2 on hold.")
+    run = agent.decide(
+        run["approvals"][0]["id"], Decision(decision="reject", reviewer="dana")
+    )
+
+    assert run["status"] == "completed"
