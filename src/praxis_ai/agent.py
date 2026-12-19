@@ -139,7 +139,11 @@ class Agent:
             return {"status": "budget_exhausted"}
         started = time.perf_counter()
         try:
-            reply = self.model.chat(state["messages"], tools=self.toolbox.specs())
+            reply = self.model.chat(
+                state["messages"],
+                tools=self.toolbox.specs(),
+                careful=_went_wrong(state["messages"]),
+            )
         except ModelError as error:
             self._record(
                 state, state["step"] + 1, "model", result={"error": str(error)}
@@ -453,6 +457,16 @@ class Agent:
                 "steps": [dict(step._mapping) for step in steps],
                 "approvals": approvals.list_approvals(connection, run_id=run_id),
             }
+
+
+def _went_wrong(messages: list[dict]) -> bool:
+    """Whether the model's last step ended in a tool error or a rejected answer."""
+    for message in reversed(messages):
+        if message["role"] == "assistant":
+            break
+        if message["content"].startswith(('{"error"', "[Check]")):
+            return True
+    return False
 
 
 def _as_dict(arguments: object) -> dict:

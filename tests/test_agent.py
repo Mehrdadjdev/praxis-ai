@@ -281,3 +281,25 @@ def test_a_failing_call_sent_again_is_answered_with_a_warning(make_agent):
     assert "You sent exactly this call before" in second["error"]
     assert third["rows"] == [[39]]
     assert run["status"] == "completed"
+
+
+def test_the_model_is_asked_to_take_care_only_after_something_went_wrong(make_agent):
+    agent = make_agent(
+        [
+            tool_call("run_sql", query="SELECT nope FROM invoices"),
+            tool_call("get_invoice", invoice_id=30),
+            "The balance is 777.77.",
+            "The balance due is 34006.80.",
+        ]
+    )
+
+    run = agent.start("What is the balance due on invoice 30?")
+
+    assert run["status"] == "completed"
+    # First call, after a tool error, after a good result, after a rejected answer.
+    assert [call["careful"] for call in agent.model.calls] == [
+        False,
+        True,
+        False,
+        True,
+    ]

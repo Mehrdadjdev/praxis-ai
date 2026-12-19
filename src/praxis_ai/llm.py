@@ -6,7 +6,7 @@ and give the same result every time.
 """
 
 import json
-from typing import Protocol
+from typing import Literal, Protocol
 
 import httpx
 from pydantic import AnyHttpUrl, Field
@@ -28,11 +28,13 @@ class Model(Protocol):
         *,
         schema: dict | None = None,
         tools: list[dict] | None = None,
+        careful: bool = False,
     ) -> dict:
         """Return the assistant message: `content` and, optionally, `tool_calls`.
 
         `schema` is a JSON Schema that constrains `content`. `tools` are the
-        function definitions the model may call.
+        function definitions the model may call. `careful` says that the last
+        step went wrong, so this reply is worth more effort.
         """
         ...
 
@@ -52,9 +54,15 @@ class ScriptedModel:
         *,
         schema: dict | None = None,
         tools: list[dict] | None = None,
+        careful: bool = False,
     ) -> dict:
         self.calls.append(
-            {"messages": [dict(m) for m in messages], "schema": schema, "tools": tools}
+            {
+                "messages": [dict(m) for m in messages],
+                "schema": schema,
+                "tools": tools,
+                "careful": careful,
+            }
         )
         if not self.replies:
             raise ModelError("The scripted model has no replies left.")
@@ -78,9 +86,10 @@ class ModelSettings(BaseSettings):
     # How long Ollama keeps the model in memory after a call. Loading it again
     # takes seconds, which every first call after a pause would pay.
     keep_alive: str = "30m"
-    # Whether a reasoning model reasons before a tool call. Unset means yes for
-    # a model that can. Some models are as accurate without it and much faster.
-    think: bool | None = None
+    # When a model that can reason does so before a tool call: before every
+    # one, never, or only on the call after something went wrong. Reasoning is
+    # the slow part of a call, and the last choice pays for it only when needed.
+    reasoning: Literal["always", "on_error", "never"] = "always"
 
 
 class OllamaModel:
@@ -92,7 +101,7 @@ class OllamaModel:
         settings = settings or ModelSettings()
         self.name = settings.name
         self.keep_alive = settings.keep_alive
-        self.think = settings.think
+        self.reasoning = settings.reasoning
         self._can_think: bool | None = None
         self.client = httpx.Client(
             base_url=str(settings.base_url),
@@ -111,10 +120,11 @@ class OllamaModel:
                 raise ModelError(f"{self.name}: {error}") from error
         return self._can_think
 
-    def reasons(self) -> bool:
-        """Whether tool calls are made with reasoning: the setting, or else
-        whatever the model can do."""
-        return self.can_think() if self.think is None else self.think
+    def reasons(self, careful: bool) -> bool:
+        """Whether this tool call is made with reasoning."""
+        if self.reasoning == "never" or (self.reasoning == "on_error" and not careful):
+            return False
+        return self.can_think()
 
     def chat(
         self,
@@ -122,6 +132,7 @@ class OllamaModel:
         *,
         schema: dict | None = None,
         tools: list[dict] | None = None,
+        careful: bool = False,
     ) -> dict:
         payload: dict = {
             "model": self.name,
@@ -130,7 +141,7 @@ class OllamaModel:
             # Asking a reasoning model to reason puts the reasoning in its own
             # field and keeps it out of `content`. Schema-constrained replies
             # need no reasoning.
-            "think": bool(tools) and self.reasons(),
+            "think": bool(tools) and self.reasons(careful),
             "options": GENERATION_OPTIONS,
             "keep_alive": self.keep_alive,
         }
@@ -151,6 +162,7 @@ class OllamaModel:
                     "prompt_tokens": result.get("prompt_eval_count", 0),
                     "output_tokens": result["eval_count"],
                     "load_seconds": round(result.get("load_duration", 0) / 1e9, 2),
+                    "reasoned": payload["think"],
                 }
             return message
         except (httpx.HTTPError, KeyError, ValueError) as error:

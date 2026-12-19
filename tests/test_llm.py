@@ -97,24 +97,41 @@ def test_token_counts_and_load_time_are_returned_with_the_reply():
         "prompt_tokens": 120,
         "output_tokens": 8,
         "load_seconds": 1.5,
+        "reasoned": False,
     }
 
 
-@pytest.mark.parametrize("setting, expected", [(False, False), (True, True)])
-def test_the_think_setting_overrides_what_the_model_can_do(setting, expected):
+@pytest.mark.parametrize(
+    "reasoning, expected",
+    [("always", [True, True]), ("on_error", [False, True]), ("never", [False, False])],
+)
+def test_reasoning_can_be_kept_for_the_call_after_something_went_wrong(
+    reasoning, expected
+):
     requests = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append((request.url.path, json.loads(request.content)))
+        if request.url.path == "/api/show":
+            return httpx.Response(200, json={"capabilities": ["tools", "thinking"]})
         return httpx.Response(200, json={"message": {"role": "assistant"}})
 
     model = OllamaModel(
-        ModelSettings(name="test-model", think=setting),
+        ModelSettings(name="test-model", reasoning=reasoning),
         transport=httpx.MockTransport(handler),
     )
     model.chat(MESSAGES, tools=TOOLS)
-    model.chat(MESSAGES, schema={"type": "object"})
+    model.chat(MESSAGES, tools=TOOLS, careful=True)
+    model.chat(MESSAGES, schema={"type": "object"}, careful=True)
 
-    # The model is not asked what it can do, and a schema reply never reasons.
-    assert [path for path, _ in requests] == ["/api/chat", "/api/chat"]
-    assert [body["think"] for _, body in requests] == [expected, False]
+    chats = [body for path, body in requests if path == "/api/chat"]
+    # A schema-constrained reply never reasons.
+    assert [body["think"] for body in chats] == [*expected, False]
+
+
+def test_a_model_that_cannot_reason_is_never_asked_to():
+    model, requests = ollama(["tools"])
+
+    model.chat(MESSAGES, tools=TOOLS, careful=True)
+
+    assert requests[-1][1]["think"] is False
