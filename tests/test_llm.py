@@ -98,3 +98,23 @@ def test_token_counts_and_load_time_are_returned_with_the_reply():
         "output_tokens": 8,
         "load_seconds": 1.5,
     }
+
+
+@pytest.mark.parametrize("setting, expected", [(False, False), (True, True)])
+def test_the_think_setting_overrides_what_the_model_can_do(setting, expected):
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={"message": {"role": "assistant"}})
+
+    model = OllamaModel(
+        ModelSettings(name="test-model", think=setting),
+        transport=httpx.MockTransport(handler),
+    )
+    model.chat(MESSAGES, tools=TOOLS)
+    model.chat(MESSAGES, schema={"type": "object"})
+
+    # The model is not asked what it can do, and a schema reply never reasons.
+    assert [path for path, _ in requests] == ["/api/chat", "/api/chat"]
+    assert [body["think"] for _, body in requests] == [expected, False]

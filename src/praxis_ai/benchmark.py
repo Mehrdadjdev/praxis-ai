@@ -232,7 +232,7 @@ def evaluate(
         "dataset": tasks_path.as_posix(),
         "seed": DEFAULT_SEED,
         "model": model.name,
-        "options": GENERATION_OPTIONS,
+        "options": GENERATION_OPTIONS | {"think": getattr(model, "think", None)},
         "code": code_version(),
         "summary": summarise(results),
         "tasks": results,

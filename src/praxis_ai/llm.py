@@ -78,6 +78,9 @@ class ModelSettings(BaseSettings):
     # How long Ollama keeps the model in memory after a call. Loading it again
     # takes seconds, which every first call after a pause would pay.
     keep_alive: str = "30m"
+    # Whether a reasoning model reasons before a tool call. Unset means yes for
+    # a model that can. Some models are as accurate without it and much faster.
+    think: bool | None = None
 
 
 class OllamaModel:
@@ -89,6 +92,7 @@ class OllamaModel:
         settings = settings or ModelSettings()
         self.name = settings.name
         self.keep_alive = settings.keep_alive
+        self.think = settings.think
         self._can_think: bool | None = None
         self.client = httpx.Client(
             base_url=str(settings.base_url),
@@ -107,6 +111,11 @@ class OllamaModel:
                 raise ModelError(f"{self.name}: {error}") from error
         return self._can_think
 
+    def reasons(self) -> bool:
+        """Whether tool calls are made with reasoning: the setting, or else
+        whatever the model can do."""
+        return self.can_think() if self.think is None else self.think
+
     def chat(
         self,
         messages: list[dict],
@@ -118,10 +127,10 @@ class OllamaModel:
             "model": self.name,
             "messages": messages,
             "stream": False,
-            # A reasoning model reasons before a tool call whatever it is told.
-            # Asking for it puts the reasoning in its own field and keeps it out
-            # of `content`. Schema-constrained replies need no reasoning.
-            "think": bool(tools) and self.can_think(),
+            # Asking a reasoning model to reason puts the reasoning in its own
+            # field and keeps it out of `content`. Schema-constrained replies
+            # need no reasoning.
+            "think": bool(tools) and self.reasons(),
             "options": GENERATION_OPTIONS,
             "keep_alive": self.keep_alive,
         }
