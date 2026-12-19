@@ -79,3 +79,21 @@ def test_scripted_model_replays_replies_and_records_calls():
     assert [call["schema"] for call in model.calls] == [None, {"a": 1}, None]
     with pytest.raises(ModelError, match="no replies left"):
         model.chat(MESSAGES)
+
+
+def test_token_counts_and_load_time_are_returned_with_the_reply():
+    model, _ = ollama(
+        ["tools"],
+        reply={
+            "message": {"role": "assistant", "content": "Hi"},
+            "prompt_eval_count": 120,
+            "eval_count": 8,
+            "load_duration": 1_500_000_000,
+        },
+    )
+
+    assert model.chat(MESSAGES)["usage"] == {
+        "prompt_tokens": 120,
+        "output_tokens": 8,
+        "load_seconds": 1.5,
+    }

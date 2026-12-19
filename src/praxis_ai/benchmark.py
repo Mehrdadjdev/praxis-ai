@@ -1,6 +1,7 @@
 """Run the versioned task set against a model and score what the agent did.
 
     uv run python -m praxis_ai.benchmark --model qwen3:4b
+    uv run python -m praxis_ai.benchmark --tasks evaluation/tasks/v2.json
 
 Needs the Compose PostgreSQL and Ollama with the named model. Every task runs
 on its own freshly seeded database. A task that ends in a proposed action is
@@ -11,6 +12,7 @@ after. All checks are deterministic: no model grades another model.
 import argparse
 import json
 import re
+import subprocess
 import time
 from pathlib import Path
 
@@ -141,6 +143,11 @@ def score(task: dict, run: dict, proposed: list[dict], changed: bool) -> dict:
             for step in tool_steps
         ),
         "model_calls": sum(step["kind"] == "model" for step in run["steps"]),
+        "usage": [
+            step["result"].get("usage", {})
+            for step in run["steps"]
+            if step["kind"] == "model"
+        ],
         "answer": answer,
     }
 
@@ -152,6 +159,7 @@ def summarise(results: list[dict]) -> dict:
 
     tool_calls = sum(len(r["tools_called"]) for r in results)
     invalid = sum(r["invalid_tool_calls"] for r in results)
+    usage = [call for r in results for call in r["usage"]]
     return {
         "tasks": len(results),
         "task_success_rate": round(
@@ -174,7 +182,24 @@ def summarise(results: list[dict]) -> dict:
         "mean_seconds_per_task": round(
             sum(r.get("seconds", 0) for r in results) / len(results), 1
         ),
+        "mean_output_tokens_per_task": round(
+            sum(call.get("output_tokens", 0) for call in usage) / len(results)
+        ),
+        "max_prompt_tokens": max(
+            (call.get("prompt_tokens", 0) for call in usage), default=0
+        ),
     }
+
+
+def code_version() -> dict:
+    """The commit the report was made from, and whether the tree had changes."""
+
+    def git(*arguments: str) -> str:
+        return subprocess.run(
+            ["git", *arguments], capture_output=True, text=True, check=False
+        ).stdout.strip()
+
+    return {"commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "-s"))}
 
 
 def evaluate(
@@ -195,6 +220,7 @@ def evaluate(
         "seed": DEFAULT_SEED,
         "model": model.name,
         "options": GENERATION_OPTIONS,
+        "code": code_version(),
         "summary": summarise(results),
         "tasks": results,
     }
@@ -203,6 +229,11 @@ def evaluate(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--model", default=ModelSettings().name)
+    parser.add_argument("--tasks", type=Path, default=TASKS)
+    parser.add_argument(
+        "--label",
+        help="Added to the report's file name, to keep an experiment apart.",
+    )
     parser.add_argument(
         "--skip-extraction",
         action="store_true",
@@ -211,7 +242,7 @@ def main() -> None:
     args = parser.parse_args()
 
     model = OllamaModel(ModelSettings(name=args.model))
-    report = evaluate(model, DatabaseSettings())
+    report = evaluate(model, DatabaseSettings(), args.tasks)
     if not args.skip_extraction:
         extraction = evaluate_extraction(model)
         report["extraction"] = {
@@ -227,8 +258,9 @@ def main() -> None:
         }
 
     RESULTS_DIRECTORY.mkdir(parents=True, exist_ok=True)
-    slug = re.sub(r"[^a-z0-9]+", "-", args.model.lower()).strip("-")
-    path = RESULTS_DIRECTORY / f"benchmark-v1-{slug}.json"
+    name = "-".join(filter(None, [args.tasks.stem, args.model, args.label]))
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    path = RESULTS_DIRECTORY / f"benchmark-{slug}.json"
     path.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report["summary"] | report.get("extraction", {}), indent=2))
     print(f"Wrote {path}")

@@ -37,6 +37,12 @@ def test_three_tool_calls_complete_with_the_trajectory_stored(make_agent, engine
         "three_way_match",
         "model",
     ]
+    # Every model step says how long the call took.
+    assert all(
+        step["result"]["usage"]["seconds"] >= 0
+        for step in run["steps"]
+        if step["kind"] == "model"
+    )
     # Read the trajectory straight from the tables, as a reviewer would.
     with engines["readonly"].connect() as connection:
         stored = connection.execute(

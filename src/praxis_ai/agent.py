@@ -16,6 +16,7 @@ so a reviewer can replay a run, including one that failed or was stopped.
 import argparse
 import json
 import operator
+import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -103,6 +104,7 @@ class Agent:
         if state["model_calls"] >= self.max_model_calls:
             # Our own counter, so the run ends with a recorded status, not an error.
             return {"status": "budget_exhausted"}
+        started = time.perf_counter()
         try:
             reply = self.model.chat(state["messages"], tools=self.toolbox.specs())
         except ModelError as error:
@@ -120,8 +122,14 @@ class Agent:
         ]
         content = reply.get("content") or ""
         number = state["step"] + 1
+        usage = {"seconds": round(time.perf_counter() - started, 2)} | (
+            reply.get("usage") or {}
+        )
         self._record(
-            state, number, "model", result={"content": content, "tool_calls": calls}
+            state,
+            number,
+            "model",
+            result={"content": content, "tool_calls": calls, "usage": usage},
         )
         changes = {
             "messages": [

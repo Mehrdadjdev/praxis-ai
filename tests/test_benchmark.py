@@ -6,11 +6,12 @@ import pytest
 from praxis_ai.benchmark import TASKS, all_present, contains, evaluate, score
 from praxis_ai.llm import ScriptedModel
 from praxis_ai.seed import AS_OF, DEFAULT_SEED, generate
-from praxis_ai.tools import TOOLS
+from praxis_ai.tools import TOOLS, Toolbox
 from tests.conftest import tool_call
 
 DATASET = generate(DEFAULT_SEED)
 TASK_LIST = json.loads(TASKS.read_text())
+HELD_OUT = json.loads(TASKS.with_name("v2.json").read_text())
 
 
 @pytest.mark.parametrize(
@@ -67,6 +68,132 @@ def test_task_set_is_well_formed_and_agrees_with_the_seeded_data():
         row["total"] for row in overdue if 30 < (AS_OF - row["due_date"]).days <= 60
     )
     assert tasks["ageing-report"]["answer_contains"] == [str(late)]
+
+
+def test_held_out_task_set_agrees_with_the_seeded_data():
+    tool_names = {tool.name for tool in TOOLS}
+    vendors = {row["id"]: row["name"] for row in DATASET.vendors}
+    invoices = {row["invoice_number"]: row for row in DATASET.invoices}
+    by_id = {row["id"]: row for row in DATASET.invoices}
+    unpaid = [row for row in DATASET.invoices if row["status"] != "paid"]
+    tasks = {task["id"]: task for task in HELD_OUT}
+
+    assert len(tasks) == len(HELD_OUT) == 21
+    assert not set(tasks) & {task["id"] for task in TASK_LIST}
+    assert not {task["prompt"] for task in HELD_OUT} & {
+        task["prompt"] for task in TASK_LIST
+    }
+    for task in HELD_OUT:
+        for entry in task["tools"]:
+            assert set(entry if isinstance(entry, list) else [entry]) <= tool_names
+        assert task.get("decision") in (None, "approve", "reject")
+
+    # Unpaid by status and unpaid by missing payment are the same invoices.
+    paid = {row["invoice_id"] for row in DATASET.payments}
+    assert {row["id"] for row in unpaid} == set(by_id) - paid
+
+    payments = [row["amount"] for row in DATASET.payments]
+    assert tasks["payments-total"]["answer_contains"] == [str(sum(payments))]
+    largest = max(DATASET.payments, key=lambda row: row["amount"])
+    assert tasks["largest-payment"]["answer_contains"] == [
+        str(largest["amount"]),
+        vendors[by_id[largest["invoice_id"]]["vendor_id"]],
+    ]
+    assert tasks["sixty-day-terms"]["answer_contains"] == [
+        row["name"] for row in DATASET.vendors if row["payment_terms_days"] == 60
+    ]
+    (top, count), (_, second) = Counter(
+        row["vendor_id"] for row in DATASET.invoices
+    ).most_common(2)
+    assert count > second
+    assert tasks["most-invoices"]["answer_contains"][0] == vendors[top]
+    assert str(count) in tasks["most-invoices"]["answer_contains"][1]
+    assert tasks["unpaid-total"]["answer_contains"] == [
+        str(sum(row["total"] for row in unpaid))
+    ]
+    # The two tasks whose right answer is "none".
+    assert all(row["status"] == "active" for row in DATASET.vendors)
+    assert all((AS_OF - row["due_date"]).days <= 60 for row in unpaid)
+
+    cobalt = {
+        row["invoice_number"] for row in DATASET.invoices if row["vendor_id"] == 3
+    }
+    assert vendors[3] == "Cobalt Network Systems"
+    assert sorted(tasks["vendor-invoices"]["answer_contains"]) == sorted(cobalt)
+    one = invoices["INV-01-0016"]
+    assert tasks["invoice-by-number"]["answer_contains"] == [
+        str(one["total"]),
+        vendors[one["vendor_id"]],
+    ]
+    order = next(
+        row for row in DATASET.purchase_orders if row["po_number"] == "PO-0027"
+    )
+    desks = next(
+        row["quantity"]
+        for row in DATASET.purchase_order_lines
+        if row["purchase_order_id"] == order["id"]
+        and row["description"] == "Standing desk"
+    )
+    assert (
+        tasks["purchase-order-lines"]["answer_contains"][0]
+        == (vendors[order["vendor_id"]])
+    )
+    assert str(desks) in tasks["purchase-order-lines"]["answer_contains"][1]
+
+    elmstead = max(
+        (row for row in unpaid if vendors[row["vendor_id"]] == "Elmstead Print Works"),
+        key=lambda row: row["total"],
+    )
+    assert tasks["vendor-largest-unpaid"]["arguments"]["values"] == {
+        "invoice_id": elmstead["id"]
+    }
+    assert tasks["vendor-largest-unpaid"]["answer_contains"] == [
+        [elmstead["invoice_number"], str(elmstead["total"])]
+    ]
+    for task, number in (
+        ("match-by-number", "INV-12-0015"),
+        ("pay-by-number", "INV-06-0006"),
+        ("hold-by-number", "INV-05-0019"),
+    ):
+        assert (
+            tasks[task]["arguments"]["values"]["invoice_id"] == (invoices[number]["id"])
+        )
+    assert (
+        tasks["pay-mismatch-by-number"]["action"][1]["invoice_id"]
+        == (invoices["INV-10-0036"]["id"])
+    )
+    assert vendors[11] == "Kestrel Packaging"
+    assert by_id[26]["status"] == "paid"
+
+
+def test_held_out_tasks_expect_what_the_tools_return(seeded, engines):
+    toolbox = Toolbox(engines["readonly"])
+    tasks = {task["id"]: task for task in HELD_OUT}
+
+    def figure(kind: str, label: str) -> str:
+        figures = toolbox.call("build_report", {"kind": kind})["figures"]
+        return next(str(f["value"]) for f in figures if f["label"] == label)
+
+    assert tasks["spend-report"]["answer_contains"] == [
+        figure("spend", "Total invoiced")
+    ]
+    assert tasks["ageing-not-due"]["answer_contains"] == [
+        figure("ageing", "Not yet due: amount")
+    ]
+    assert figure("ageing", "More than 60 days overdue: invoices") == "0"
+    matches = {
+        invoice_id: toolbox.call("three_way_match", {"invoice_id": invoice_id})
+        for invoice_id in (6, 16, 20, 37, 39)
+    }
+    assert [matches[i]["matched"] for i in (6, 16, 37)] == [True, True, True]
+    assert [issue["kind"] for issue in matches[20]["issues"]] == [
+        "quantity_not_received"
+    ]
+    assert [issue["kind"] for issue in matches[39]["issues"]] == ["price_mismatch"]
+    assert (
+        "already paid"
+        in (toolbox.call("draft_payment_approval", {"invoice_id": 26})["error"])
+    )
 
 
 def test_benchmark_scores_runs_approvals_and_data_changes(settings, tmp_path):
@@ -138,7 +265,10 @@ def test_benchmark_scores_runs_approvals_and_data_changes(settings, tmp_path):
         "valid_tool_call_rate": round(1 - 1 / 7, 4),
         "mean_model_calls": 2.4,
         "mean_seconds_per_task": report["summary"]["mean_seconds_per_task"],
+        "mean_output_tokens_per_task": 0,
+        "max_prompt_tokens": 0,
     }
+    assert set(report["code"]) == {"commit", "dirty"}
     assert report["model"] == "scripted"
     assert report["seed"] == DEFAULT_SEED
 

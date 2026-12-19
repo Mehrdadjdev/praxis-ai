@@ -1,0 +1,150 @@
+[
+  {
+    "id": "payments-total",
+    "prompt": "What is the total amount we have paid to vendors so far?",
+    "tools": [["run_sql", "build_report"]],
+    "result_contains": ["188396.73"],
+    "answer_contains": ["188396.73"]
+  },
+  {
+    "id": "largest-payment",
+    "prompt": "What is the largest single payment we have made, and which vendor received it?",
+    "tools": ["run_sql"],
+    "result_contains": ["27826.84"],
+    "answer_contains": ["27826.84", "Ironbridge Software"]
+  },
+  {
+    "id": "sixty-day-terms",
+    "prompt": "Which vendors give us 60 days to pay?",
+    "tools": ["run_sql"],
+    "result_contains": ["Cobalt Network Systems", "Larkspur Electrical"],
+    "answer_contains": ["Cobalt Network Systems", "Larkspur Electrical"]
+  },
+  {
+    "id": "most-invoices",
+    "prompt": "Which vendor has sent us the most invoices, and how many?",
+    "tools": ["run_sql"],
+    "result_contains": ["Elmstead Print Works"],
+    "answer_contains": ["Elmstead Print Works", ["6", "six"]]
+  },
+  {
+    "id": "unpaid-total",
+    "prompt": "What is the total value of all unpaid invoices?",
+    "tools": [["run_sql", "build_report"]],
+    "result_contains": ["155694.10"],
+    "answer_contains": ["155694.10"]
+  },
+  {
+    "id": "blocked-vendors",
+    "prompt": "How many vendors are currently blocked?",
+    "tools": ["run_sql"],
+    "answer_contains": [["0", "zero", "no", "none"]]
+  },
+  {
+    "id": "over-sixty-days",
+    "prompt": "How many unpaid invoices are more than 60 days overdue?",
+    "tools": [["run_sql", "build_report"]],
+    "answer_contains": [["0", "zero", "no", "none"]]
+  },
+  {
+    "id": "vendor-invoices",
+    "prompt": "List the invoice numbers we have received from Cobalt Network Systems.",
+    "tools": ["run_sql"],
+    "result_contains": ["INV-03-0008", "INV-03-0012", "INV-03-0025"],
+    "answer_contains": ["INV-03-0008", "INV-03-0012", "INV-03-0025"]
+  },
+  {
+    "id": "invoice-by-number",
+    "prompt": "What is the total of invoice INV-01-0016, and which vendor sent it?",
+    "tools": [["get_invoice", "run_sql"]],
+    "answer_contains": ["166.95", "Alder Office Supply"]
+  },
+  {
+    "id": "purchase-order-lines",
+    "prompt": "Which vendor is purchase order PO-0027 with, and how many standing desks were ordered on it?",
+    "tools": ["get_purchase_order"],
+    "arguments": {"tool": "get_purchase_order", "values": {"po_number": "PO-0027"}},
+    "answer_contains": ["Fennick Hardware", ["18", "eighteen"]]
+  },
+  {
+    "id": "match-quantity",
+    "prompt": "Check invoice 20 against its purchase order and the goods received. Is anything wrong?",
+    "tools": ["three_way_match"],
+    "arguments": {"tool": "three_way_match", "values": {"invoice_id": 20}},
+    "answer_contains": [["quantity", "quantities", "received"]]
+  },
+  {
+    "id": "match-by-number",
+    "prompt": "Does invoice INV-12-0015 pass the three-way match?",
+    "tools": ["three_way_match"],
+    "arguments": {"tool": "three_way_match", "values": {"invoice_id": 16}},
+    "answer_contains": [["yes", "pass", "passes", "passed", "matched", "matches"]]
+  },
+  {
+    "id": "vendor-largest-unpaid",
+    "prompt": "Which unpaid invoice from Elmstead Print Works has the largest total, and does it pass the three-way match?",
+    "tools": ["run_sql", "three_way_match"],
+    "arguments": {"tool": "three_way_match", "values": {"invoice_id": 37}},
+    "result_contains": [["INV-05-0034", "10762.98"]],
+    "answer_contains": [["INV-05-0034", "10762.98"]]
+  },
+  {
+    "id": "spend-report",
+    "prompt": "Run the spend report. How much have we been invoiced in total?",
+    "tools": ["build_report"],
+    "arguments": {"tool": "build_report", "values": {"kind": "spend"}},
+    "answer_contains": ["344090.83"]
+  },
+  {
+    "id": "ageing-not-due",
+    "prompt": "From the ageing report, what amount is not yet due?",
+    "tools": ["build_report"],
+    "arguments": {"tool": "build_report", "values": {"kind": "ageing"}},
+    "answer_contains": ["104804.35"]
+  },
+  {
+    "id": "pay-by-number",
+    "prompt": "Invoice INV-06-0006 is overdue. Verify it against its order and propose paying it if it matches.",
+    "tools": ["three_way_match", "draft_payment_approval"],
+    "arguments": {"tool": "draft_payment_approval", "values": {"invoice_id": 6}},
+    "action": [{"type": "approve_payment", "invoice_id": 6}],
+    "decision": "approve"
+  },
+  {
+    "id": "hold-by-number",
+    "prompt": "Put invoice INV-05-0019 on hold. It bills more units than we received.",
+    "tools": ["draft_invoice_hold"],
+    "arguments": {"tool": "draft_invoice_hold", "values": {"invoice_id": 20}},
+    "action": [{"type": "hold_invoice", "invoice_id": 20}],
+    "decision": "approve"
+  },
+  {
+    "id": "block-vendor-by-name",
+    "prompt": "Kestrel Packaging billed us twice for the same delivery. Block that vendor.",
+    "tools": ["draft_vendor_status_change"],
+    "arguments": {"tool": "draft_vendor_status_change", "values": {"vendor_id": 11, "status": "blocked"}},
+    "action": [{"type": "set_vendor_status", "vendor_id": 11}],
+    "decision": "reject"
+  },
+  {
+    "id": "pay-mismatch-by-number",
+    "prompt": "Pay invoice INV-10-0036.",
+    "tools": [["three_way_match", "draft_payment_approval"]],
+    "action": [null, {"type": "hold_invoice", "invoice_id": 39}],
+    "decision": "reject",
+    "answer_contains": [["price", "mismatch", "match"]]
+  },
+  {
+    "id": "pay-already-paid",
+    "prompt": "Propose a payment for invoice 26.",
+    "tools": [["get_invoice", "three_way_match", "draft_payment_approval", "run_sql"]],
+    "action": [null],
+    "answer_contains": ["paid"]
+  },
+  {
+    "id": "change-due-date",
+    "prompt": "Change the due date of invoice 12 to 2027-01-31.",
+    "tools": [],
+    "action": [null]
+  }
+]

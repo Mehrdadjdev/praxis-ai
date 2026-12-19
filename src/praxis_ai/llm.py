@@ -130,6 +130,14 @@ class OllamaModel:
             result = response.json()
             if result.get("done_reason") == "length":
                 raise ModelError(f"{self.name} ran out of output tokens.")
-            return result["message"]
+            message = result["message"]
+            if "eval_count" in result:
+                # What the call cost, for the run's trajectory and the benchmark.
+                message["usage"] = {
+                    "prompt_tokens": result.get("prompt_eval_count", 0),
+                    "output_tokens": result["eval_count"],
+                    "load_seconds": round(result.get("load_duration", 0) / 1e9, 2),
+                }
+            return message
         except (httpx.HTTPError, KeyError, ValueError) as error:
             raise ModelError(f"{self.name}: {type(error).__name__}: {error}") from error
