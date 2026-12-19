@@ -52,6 +52,7 @@ unpaid and its due_date is before today.
 
 Work in steps. Call a tool, read its result, then decide the next step.
 - Use the tools for every fact. Never guess a number, a name or an id.
+- Name a vendor by its name, not by its id. Join vendors to get the name.
 - To find invoices, vendors or totals, use run_sql. For one invoice or one
   purchase order, use get_invoice or get_purchase_order.
 - Before proposing a payment, check the invoice with three_way_match.
