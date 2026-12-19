@@ -6,6 +6,7 @@ No tool changes data. The draft tools return a proposed action and write nothing
 """
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
@@ -132,9 +133,18 @@ def _unknown_status(statement: exp.Expression) -> str | None:
 def run_sql(connection: Connection, arguments: RunSql) -> dict:
     query = guard_select(arguments.query)
     # One extra row tells us whether the result was cut off.
-    result = connection.execute(
-        text(f"SELECT * FROM ({query}) AS guarded LIMIT {ROW_LIMIT + 1}")
-    )
+    try:
+        result = connection.execute(
+            text(f"SELECT * FROM ({query}) AS guarded LIMIT {ROW_LIMIT + 1}")
+        )
+    except DBAPIError as error:
+        if (alias := _misused_alias(query, error)) is not None:
+            raise ToolError(
+                f"'{alias}' is a name given in the SELECT list. PostgreSQL does "
+                "not accept such a name in WHERE or HAVING: repeat the expression "
+                "there, for example HAVING count(*) > 1."
+            ) from error
+        raise
     rows = [list(row) for row in result]
     return {
         "columns": list(result.keys()),
@@ -142,6 +152,19 @@ def run_sql(connection: Connection, arguments: RunSql) -> dict:
         "row_count": min(len(rows), ROW_LIMIT),
         "truncated": len(rows) > ROW_LIMIT,
     }
+
+
+def _misused_alias(query: str, error: DBAPIError) -> str | None:
+    """The SELECT-list alias the failed query used where PostgreSQL wants an
+    expression, a habit models bring from other databases."""
+    missing = re.search(r'column "(.+?)" does not exist', str(error.orig))
+    if missing is None:
+        return None
+    aliases = {
+        node.alias.lower()
+        for node in sqlglot.parse_one(query, read="postgres").find_all(exp.Alias)
+    }
+    return missing[1] if missing[1].lower() in aliases else None
 
 
 # --- Lookups -------------------------------------------------------------------
@@ -572,4 +595,9 @@ class Toolbox:
             return arguments, {"error": str(error)}
         except DBAPIError as error:
             reason = str(error.orig).strip().splitlines()[0]
-            return arguments, {"error": f"The database rejected the query: {reason}"}
+            # PostgreSQL often says how to put it right. Pass that on.
+            hint = getattr(getattr(error.orig, "diag", None), "message_hint", None)
+            return arguments, {
+                "error": f"The database rejected the query: {reason}"
+                + (f" Hint: {hint}" if hint else "")
+            }

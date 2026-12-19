@@ -353,3 +353,25 @@ def test_a_reference_that_fits_no_row_or_several_is_refused_with_the_choices(too
         "Invalid arguments"
         in toolbox.call("get_invoice", {"invoice_id": None})["error"]
     )
+
+
+def test_a_rejected_query_comes_back_with_a_way_to_put_it_right(toolbox):
+    alias = toolbox.call(
+        "run_sql",
+        {
+            "query": "SELECT invoice_number, COUNT(*) AS cnt FROM invoices "
+            "GROUP BY invoice_number HAVING cnt > 1"
+        },
+    )
+    assert "'cnt' is a name given in the SELECT list" in alias["error"]
+    assert "HAVING count(*) > 1" in alias["error"]
+
+    # PostgreSQL's own hint is passed on.
+    misspelt = toolbox.call("run_sql", {"query": "SELECT totl FROM invoices"})
+    assert 'column "totl" does not exist' in misspelt["error"]
+    assert (
+        'Hint: Perhaps you meant to reference the column "invoices.total"'
+        in (misspelt["error"])
+    )
+    # The connection is usable again after a failed query.
+    assert toolbox.call("run_sql", {"query": "SELECT 1"})["rows"] == [[1]]
