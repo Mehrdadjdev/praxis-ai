@@ -41,7 +41,9 @@ from praxis_ai.models import Run, RunStep
 from praxis_ai.seed import AS_OF
 from praxis_ai.tools import Toolbox
 
-MAX_MODEL_CALLS = 8
+# Enough for a task of several steps with a few corrections. A fast model makes
+# each call in seconds, so the budget guards against loops more than against cost.
+MAX_MODEL_CALLS = 12
 # How often one run sends an answer back to the model to be put right.
 MAX_CORRECTIONS = 2
 # How often a failing call may be sent again unchanged before the tools are taken away.
