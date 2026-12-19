@@ -70,3 +70,66 @@ def test_an_action_is_approved_through_the_api_and_only_once(client):
         "/approvals/9999/decision", json={"decision": "reject", "reviewer": "dana"}
     )
     assert missing.status_code == 404
+
+
+def test_review_screen_shows_a_pending_approval_and_the_trace_behind_it(client):
+    client.replies = [
+        tool_call("three_way_match", invoice_id=5),
+        tool_call("draft_payment_approval", invoice_id=5),
+    ]
+    run = client.post("/runs", json={"task": "Check invoice 5 and pay it."}).json()
+
+    page = client.get("/review")
+
+    assert page.status_code == 200
+    assert page.headers["content-type"].startswith("text/html")
+    html = page.text
+    assert "Pending approvals (1)" in html
+    assert "Pay 12350.00 to Hollis Furniture for invoice INV-08-0005." in html
+    assert "approve_payment" in html
+    assert "Check invoice 5 and pay it." in html
+    # The trace: both tool calls, in order, with a result.
+    assert html.index("tool: three_way_match") < html.index(
+        "tool: draft_payment_approval"
+    )
+    assert "matched" in html
+    (approval,) = run["approvals"]
+    assert f"action='/review/approvals/{approval['id']}'" in html
+    assert run["id"][:8] in html
+
+
+def test_review_form_decides_and_shows_the_finished_run(client):
+    client.replies = [tool_call("draft_payment_approval", invoice_id=5)]
+    run = client.post("/runs", json={"task": "Pay invoice 5."}).json()
+    url = f"/review/approvals/{run['approvals'][0]['id']}"
+
+    client.replies = ["Invoice 5 has been paid."]
+    assert client.post(url, data={"decision": "approve"}).status_code == 422
+    shown = client.post(url, data={"decision": "approve", "reviewer": "dana"})
+
+    assert shown.status_code == 200
+    assert shown.url.path == f"/review/runs/{run['id']}"
+    assert "completed" in shown.text
+    assert "Invoice 5 has been paid." in shown.text
+    assert "approval: approve_payment" in shown.text
+    assert "Decided by dana" in shown.text
+    assert "Nothing is waiting for a decision." in client.get("/review").text
+    assert (
+        client.post(url, data={"decision": "reject", "reviewer": "x"}).status_code
+        == 409
+    )
+    assert client.get("/review/runs/unknown").status_code == 404
+
+
+def test_review_screen_escapes_text_from_users_and_models(client):
+    attack = "<script>alert(1)</script>"
+    client.replies = [
+        tool_call("draft_invoice_hold", invoice_id=2, reason=f"Because {attack}")
+    ]
+    client.post("/runs", json={"task": f"Hold invoice 2 {attack}"})
+
+    html = client.get("/review").text
+
+    assert "Pending approvals (1)" in html
+    assert attack not in html
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html

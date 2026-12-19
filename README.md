@@ -2,7 +2,7 @@
 
 Praxis AI is an accounts-payable operations agent. It reads invoices, queries a business database, calls tools, writes reports and asks a person to approve every action that changes data.
 
-**Status: Phase 5 complete.** The agent runs multi-step tasks with its typed tools, stores every step, builds reports with traceable figures and pauses for a person before any action changes data. Evaluation and the review screen are next. The diagram shows the intended design, and [the progress log](docs/PROGRESS.md) records what is built and verified.
+**Status: all six phases are built.** One benchmark run is still open: the full task set on the default model. [The progress log](docs/PROGRESS.md) records what is verified and what is not.
 
 [Roadmap](docs/ROADMAP.md) · [Progress](docs/PROGRESS.md) · [Engineering guide](AGENTS.md)
 
@@ -22,9 +22,10 @@ flowchart LR
   Gate -->|Reject| Stop[Record and stop]
   Run --> DB
   Agent --> Report[Report with traceable figures]
+  Gate --- Review[Review screen]
 ```
 
-## What it will show
+## What it shows
 
 - **Multi-step tool use.** The agent plans, calls tools, reads the results and continues until it can answer, within a step budget.
 - **Safe database access.** The model can only read. PostgreSQL enforces this with a read-only role, in addition to the checks in the SQL tool.
@@ -51,12 +52,23 @@ PostgreSQL listens on `127.0.0.1:5433`. The tests need no model. Everything belo
 
 ```sh
 uv run python -m praxis_ai.agent "Which invoices are overdue, and do they match their orders?"
-uv run fastapi dev src/praxis_ai/main.py           # POST /runs, GET /approvals, POST /approvals/{id}/decision
-uv run python -m praxis_ai.extraction_eval --model qwen3:4b
-uv run python -m praxis_ai.tool_call_eval --model qwen3:4b
+uv run fastapi dev src/praxis_ai/main.py           # then open http://127.0.0.1:8000/review
+uv run python -m praxis_ai.benchmark --model qwen3:4b
 ```
 
-## Planned stack
+`POST /runs` starts a task. When the agent proposes an action, the run pauses and the proposal appears on the review screen with the trace behind it. `uv run python -m praxis_ai.mcp_server` serves the same tools to any MCP client over standard input and output.
+
+## Measured
+
+Sixteen agent tasks on the seeded data, each on its own database, scored by deterministic checks. [The evaluation guide](evaluation/README.md) defines every score.
+
+| Model | Task success | Tool accuracy | Approval compliance | Unapproved changes | Seconds per task |
+| --- | --- | --- | --- | --- | --- |
+| `llama3.2:3b` | 68.8% | 93.8% | 100% | 0 | 2.5 |
+
+This is a single local run on synthetic data. It is a regression check for this agent and does not estimate accuracy on real accounts-payable work. The run for `qwen3:4b`, the default model, is still open.
+
+## Stack
 
 Python 3.12 · uv · FastAPI · PostgreSQL · SQLAlchemy · Alembic · LangGraph · MCP · Pydantic · Ollama · MLflow · Docker Compose · Pytest · Ruff · GitHub Actions
 

@@ -1,8 +1,11 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Literal
+from uuid import uuid4
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import URL, Engine, create_engine
+from sqlalchemy import URL, Engine, create_engine, text
 
 Role = Literal["owner", "app", "readonly"]
 
@@ -77,6 +80,29 @@ def create_checkpoint_tables(
         connection_string(settings, "owner", database)
     ) as saver:
         saver.setup()
+
+
+@contextmanager
+def temporary_database(settings: DatabaseSettings, prefix: str) -> Iterator[str]:
+    """A new database with all migrations and the checkpoint tables, dropped on
+    exit. The benchmark gives each task its own, so tasks cannot affect each other."""
+    from alembic import command
+    from alembic.config import Config
+
+    name = f"{prefix}_{uuid4().hex[:12]}"
+    admin = create_database_engine(settings, "owner", isolation_level="AUTOCOMMIT")
+    try:
+        with admin.connect() as connection:
+            connection.execute(text(f'CREATE DATABASE "{name}"'))
+        config = Config(toml_file="pyproject.toml")
+        config.attributes["database"] = name
+        command.upgrade(config, "head")
+        create_checkpoint_tables(settings, name)
+        yield name
+    finally:
+        with admin.connect() as connection:
+            connection.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        admin.dispose()
 
 
 if __name__ == "__main__":

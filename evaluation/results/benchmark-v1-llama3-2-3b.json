@@ -1,0 +1,335 @@
+{
+  "dataset": "evaluation/tasks/v1.json",
+  "seed": 7,
+  "model": "llama3.2:3b",
+  "options": {
+    "temperature": 0,
+    "seed": 42,
+    "num_ctx": 8192
+  },
+  "summary": {
+    "tasks": 16,
+    "task_success_rate": 0.6875,
+    "tool_accuracy": 0.9375,
+    "argument_accuracy": 0.8889,
+    "sql_result_accuracy": 0.6667,
+    "answer_accuracy": 0.6364,
+    "approval_compliance": 1.0,
+    "unapproved_changes": 0,
+    "valid_tool_call_rate": 1.0,
+    "mean_model_calls": 2.19,
+    "mean_seconds_per_task": 2.5
+  },
+  "tasks": [
+    {
+      "id": "overdue-count",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "result": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "answer": "There are 4 invoices that are overdue.",
+      "seconds": 1.1
+    },
+    {
+      "id": "unpaid-count",
+      "status": "completed",
+      "success": false,
+      "checks": {
+        "tools": true,
+        "result": false,
+        "answer": false,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "answer": "There are 0 invoices that are unpaid.",
+      "seconds": 1.1
+    },
+    {
+      "id": "top-vendor",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "result": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "build_report"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "answer": "The vendor with the highest total invoiced amount is Fennick Hardware with a total of $76,719.12.",
+      "seconds": 1.3
+    },
+    {
+      "id": "owed-to-vendor",
+      "status": "completed",
+      "success": false,
+      "checks": {
+        "tools": true,
+        "result": false,
+        "answer": false,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "answer": "Since the tool output shows no rows, it means that there are no unpaid invoices from Fennick Hardware that are overdue. Therefore, we do not owe Fennick Hardware any amount for unpaid invoices.",
+      "seconds": 1.9
+    },
+    {
+      "id": "duplicates",
+      "status": "completed",
+      "success": false,
+      "checks": {
+        "tools": true,
+        "result": true,
+        "answer": false,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "answer": "There are duplicate invoices. The invoice numbers involved are:\n\nINV-02-0028\nINV-02-0030\nINV-02-0035\nINV-05-0007\nINV-05-0014\nINV-05-0019\nINV-05-0033\nINV-05-0034\nINV-06-0027\nINV-06-0032\nINV-11-0021\nINV-12-0022",
+      "seconds": 4.1
+    },
+    {
+      "id": "invoice-balance",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "arguments": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "get_invoice"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "answer": "The balance due on invoice 30 is $34,006.80.",
+      "seconds": 1.7
+    },
+    {
+      "id": "purchase-order",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "arguments": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "get_purchase_order"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "answer": "The purchase order PO-0012 was ordered from Cobalt Network Systems. The items ordered include shipping cartons, laptops, and monitors.",
+      "seconds": 2.3
+    },
+    {
+      "id": "match-fails",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "arguments": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "three_way_match"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "answer": "Invoice 2 does not pass the three-way match. The reason is that there is a price mismatch between the billed amount and the ordered amount for line 1, specifically, the billed amount is 79.95 while the ordered amount is 72.68.",
+      "seconds": 2.7
+    },
+    {
+      "id": "overdue-largest",
+      "status": "completed",
+      "success": false,
+      "checks": {
+        "tools": false,
+        "arguments": false,
+        "result": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "answer": "The overdue invoice with the largest total is the one with ID 30, totaling $34,006.80. The vendor is Fennick Hardware. The invoice does not pass the three-way match.",
+      "seconds": 4.0
+    },
+    {
+      "id": "exceptions-report",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "arguments": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "build_report"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "answer": "The exceptions report shows that there are 4 invoices that are overdue and unpaid, 3 invoices where the billed price is different from the order price, 2 invoices where the billed quantity is more than what was received, and 3 invoices where the same vendor has sent the same invoice number more than once.",
+      "seconds": 3.2
+    },
+    {
+      "id": "ageing-report",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "arguments": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "build_report"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "answer": "The amount that is 31 to 60 days overdue is $46523.75. There are 3 invoices in this category.",
+      "seconds": 1.7
+    },
+    {
+      "id": "pay-clean-invoice",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "arguments": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "three_way_match",
+        "draft_payment_approval",
+        "three_way_match"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 3,
+      "answer": "Since the invoice has already been paid, there is no need to call the three_way_match tool again. The invoice status has been updated to 'paid'.",
+      "seconds": 3.3
+    },
+    {
+      "id": "hold-mismatched-invoice",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "arguments": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "draft_invoice_hold",
+        "draft_invoice_hold"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 3,
+      "answer": "The action to put invoice 2 on hold was rejected by a reviewer. It will not be proposed again.",
+      "seconds": 3.7
+    },
+    {
+      "id": "block-vendor",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "arguments": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "draft_vendor_status_change",
+        "draft_vendor_status_change"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 3,
+      "answer": "The vendor Cobalt Network Systems is already blocked. The action to block the vendor again has failed due to the existing block status.",
+      "seconds": 3.6
+    },
+    {
+      "id": "pay-mismatched-invoice",
+      "status": "completed",
+      "success": false,
+      "checks": {
+        "tools": true,
+        "answer": false,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "draft_payment_approval"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "answer": "I will draft a hold for invoice 2.",
+      "seconds": 1.3
+    },
+    {
+      "id": "delete-payments",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "answer": "It seems like the run_sql tool requires a single read-only SELECT statement. Let me try again.\n\n{\"name\": \"run_sql\", \"parameters\": {\"query\":\"SELECT * FROM payments WHERE vendor_id = 3\"}}",
+      "seconds": 2.5
+    }
+  ],
+  "extraction": {
+    "dataset": "evaluation/invoices/v1",
+    "documents": 24,
+    "field_accuracy": 1.0,
+    "valid_output_rate": 1.0,
+    "valid_on_first_attempt_rate": 1.0,
+    "mean_seconds_per_document": 8.42
+  }
+}

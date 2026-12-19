@@ -23,6 +23,8 @@ from praxis_ai.models import Approval, AuditRecord, Invoice, Payment, Run, Vendo
 from praxis_ai.seed import AS_OF
 
 ACTION = TypeAdapter(Action)
+# What makes two payloads the same action on the same thing.
+TARGET_KEYS = ("type", "invoice_id", "vendor_id")
 
 
 class ApprovalError(Exception):
@@ -80,6 +82,18 @@ def propose(connection: Connection, run_id: str, step: int, draft: dict) -> int:
     )
 
 
+def was_rejected(connection: Connection, run_id: str, draft: dict) -> bool:
+    """Whether a reviewer already rejected this action, on this target, in this run."""
+    rejected = connection.scalars(
+        select(Approval.proposed).where(
+            Approval.run_id == run_id, Approval.status == "rejected"
+        )
+    )
+    return any(
+        all(old.get(key) == draft.get(key) for key in TARGET_KEYS) for old in rejected
+    )
+
+
 def list_approvals(connection: Connection, status: str | None = None) -> list[dict]:
     query = select(Approval).order_by(Approval.id)
     if status:
@@ -110,8 +124,7 @@ def decide(app: Engine, approval_id: int, decision: Decision) -> dict:
             # An edit may correct an amount, a reason or a status. It may not
             # turn the approval into a different action on a different target.
             same_target = all(
-                edited.get(key) == row.proposed.get(key)
-                for key in ("type", "invoice_id", "vendor_id")
+                edited.get(key) == row.proposed.get(key) for key in TARGET_KEYS
             )
             if not same_target:
                 raise ApprovalError("An edit must keep the action type and target.")

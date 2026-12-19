@@ -155,14 +155,24 @@ class Agent:
                 # A failing tool returns {"error": ...}. The model reads it and goes on.
                 result = self.toolbox.call(name, arguments)
             number += 1
-            self._record(state, number, "tool", name, arguments, result)
             if "draft" in result:
-                # Store the proposal where a reviewer can see it. Nothing runs.
                 with self.app.begin() as connection:
-                    approval_id = approvals.propose(
-                        connection, state["run_id"], number, result
-                    )
-                result = result | {"approval_id": approval_id}
+                    if approvals.was_rejected(
+                        connection, state["run_id"], result["draft"]
+                    ):
+                        # A rejection stands for the rest of the run.
+                        result = {
+                            "error": "A reviewer already rejected this action in "
+                            "this run. Do not propose it again."
+                        }
+                    else:
+                        # Store the proposal where a reviewer can see it.
+                        # Nothing runs.
+                        approval_id = approvals.propose(
+                            connection, state["run_id"], number, result
+                        )
+                        result = result | {"approval_id": approval_id}
+            self._record(state, number, "tool", name, arguments, result)
             messages.append(
                 {"role": "tool", "tool_name": name, "content": json.dumps(result)}
             )
@@ -306,6 +316,16 @@ class Agent:
                     finished_at=func.now() if ended else None,
                 )
             )
+
+    def list_runs(self, limit: int = 20) -> list[dict]:
+        """The most recent runs, newest first, without their steps."""
+        with self.app.connect() as connection:
+            rows = connection.execute(
+                select(Run.id, Run.task, Run.model, Run.status)
+                .order_by(Run.created_at.desc())
+                .limit(limit)
+            )
+            return [dict(row._mapping) for row in rows]
 
     def get_run(self, run_id: str) -> dict | None:
         """The run, its steps and its approvals, as stored."""

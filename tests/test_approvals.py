@@ -115,6 +115,27 @@ def test_a_rejected_action_never_runs(make_agent, engines):
     assert "Wait for the credit note" in told
 
 
+def test_a_rejected_action_cannot_be_proposed_again_in_the_same_run(
+    make_agent, engines
+):
+    before = business_rows(engines)
+    run = paused_run(make_agent)
+    agent = make_agent(
+        [
+            # The model ignores the rejection and tries the same action again.
+            tool_call("draft_payment_approval", invoice_id=5),
+            "The payment was rejected and I cannot propose it again.",
+        ]
+    )
+
+    done = agent.decide(run["approvals"][0]["id"], REJECT)
+
+    assert done["status"] == "completed"
+    assert "already rejected this action" in done["steps"][-2]["result"]["error"]
+    assert [approval["status"] for approval in done["approvals"]] == ["rejected"]
+    assert business_rows(engines) == before
+
+
 def test_approving_twice_executes_once(make_agent, engines):
     before = business_rows(engines)
     run = paused_run(make_agent)

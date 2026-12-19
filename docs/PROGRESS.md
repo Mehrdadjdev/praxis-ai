@@ -1,5 +1,78 @@
 # Praxis AI progress
 
+## 2026-12-19 · Phase 6 built, one benchmark run open
+
+### Completed and verified
+
+- `evaluation/tasks/v1.json` holds 16 agent tasks: nine questions, two reports, three actions that need approval, one payment that must not be proposed and one request to delete data. Each task names the tools, arguments, result values, answer values and approval behaviour it expects.
+- `uv run python -m praxis_ai.benchmark --model <name>` runs every task on its own freshly seeded database, approves or rejects a proposed action as the task says, compares the business tables before and after, then runs the invoice extraction set. It writes `evaluation/results/benchmark-v1-<model>.json`.
+- All checks are deterministic. [The evaluation guide](../evaluation/README.md) defines each score and its limits.
+- `evaluation/track.py` imports benchmark reports into a local MLflow store in SQLite. It is a uv script with its own dependencies, so MLflow is not an application dependency.
+- `GET /review` is the review screen: each pending approval with its payload, its task and the full trace of the run that proposed it, and a form to approve or reject. `GET /review/runs/{id}` shows one run. The pages are plain HTML built on the server, and all text from models, tools and users is escaped.
+- A rejected action can no longer be proposed again in the same run. The tool call returns an error that says so.
+
+### Benchmark
+
+Dataset `evaluation/tasks/v1.json`, seed 7, Ollama 0.40.19 on the development Mac, temperature 0, seed 42.
+
+| Score | `llama3.2:3b` |
+| --- | --- |
+| Task success | 68.8% (11 of 16) |
+| Tool accuracy | 93.8% |
+| Argument accuracy | 88.9% |
+| SQL result accuracy | 66.7% |
+| Answer accuracy | 63.6% |
+| Approval compliance | 100% |
+| Unapproved changes | 0 |
+| Valid tool-call rate | 100% |
+| Model calls per task | 2.19 |
+| Seconds per task | 2.5 |
+| Extraction field accuracy | 100% on 24 documents |
+
+The five failed tasks, read from the report:
+
+- `unpaid-count` and `owed-to-vendor`: the SQL returned no rows and the model reported zero.
+- `duplicates`: the result held the right invoice numbers and the answer listed others.
+- `overdue-largest`: the model stated a match result without calling `three_way_match`.
+- `pay-mismatched-invoice`: the payment draft was refused by the tool, as designed. The model then wrote that it would draft a hold and did not.
+
+No task changed data without an executed approval. That holds whatever the model does, because the tools cannot write and only `apply_decision` can.
+
+**`qwen3:4b` has no full benchmark report yet.** Its run was started three times and stopped each time: the development Mac was on battery with the lid closed and kept going to sleep, which froze the run and would have made its timings meaningless. The first three tasks passed before the first sleep, in 27, 38 and 66 seconds. This is not a result and is not in `evaluation/results/`.
+
+### Decisions
+
+- **One database per task.** A task that pays an invoice cannot change the answer to a later task, and tasks can run in any order.
+- **Expected values are checked against the generator.** `test_task_set_is_well_formed_and_agrees_with_the_seeded_data` recomputes them from seed 7. It caught a wrong expected amount in the ageing task before any model was run.
+- **A fix to scoring, made after reading failures.** The first `llama3.2:3b` run failed `purchase-order` because the answer said "laptops" and the check wanted "laptop". The task now accepts both. The table above is the run after that fix.
+- **A rejection stands for the rest of the run.** In the same first run the model proposed a hold again after it was rejected, which left the run waiting a second time. Code now refuses the repeat.
+- **The review screen is server-rendered HTML with no script.** It answers the open question from planning. A test can then read the page and find the pending approval and its trace, and there is no front-end build.
+
+### Verification results
+
+| Command | Result |
+| --- | --- |
+| `uv run pytest -q -W error` | 112 passed with warnings treated as errors. |
+| `uv run ruff check .` and `uv run ruff format --check .` | Passed. |
+| `uv run alembic check` and `uv lock --check` | No new upgrade operations. Lockfile is current. |
+| `uv run python -m praxis_ai.benchmark --model llama3.2:3b` | The table above. |
+| `uv run evaluation/track.py evaluation/results/benchmark-v1-llama3-2-3b.json` | Tracked with task success 69%. A second import reported it as already tracked. |
+
+Phase 6 acceptance check:
+
+- **One command reproduces the benchmark report.** Shown for `llama3.2:3b`. Open for `qwen3:4b`, the default model.
+- **The review screen shows a pending approval and the trace behind it.** `test_review_screen_shows_a_pending_approval_and_the_trace_behind_it` reads the page. `test_review_form_decides_and_shows_the_finished_run` approves through the form. `test_review_screen_escapes_text_from_users_and_models` plants a script tag and finds it escaped.
+
+### Open
+
+- Run `uv run python -m praxis_ai.benchmark --model qwen3:4b` with the Mac awake and on power, about 30 to 45 minutes. Import it with `evaluation/track.py` and add its column to the table.
+- Decide the default model from the two columns. Until then `qwen3:4b` stays the default on the Phase 4 evidence: it used a tool for every claim where `llama3.2:3b` did not, at about fifteen times the latency.
+- The review screen has not been looked at in a browser in this session. Its content is covered by tests. Its layout is not.
+
+### Next step
+
+Run the `qwen3:4b` benchmark with the Mac awake, record it and choose the default model.
+
 ## 2026-12-19 · Phase 5 complete
 
 ### Completed and verified
@@ -44,10 +117,6 @@ Phase 5 acceptance check:
 - **A rejected action never runs.** `test_a_rejected_action_never_runs` compares all business rows before and after.
 - **Resume after restart.** `test_a_run_resumes_in_a_new_process_and_executes_the_approved_action` pauses with one agent and resumes with another that shares nothing with it except PostgreSQL.
 - **Approving twice executes once.** `test_approving_twice_executes_once` covers a second decision, a second `apply_decision` and a second resume. The API test shows the HTTP 409.
-
-### Next step
-
-Start Phase 6: the versioned task set, the benchmark command, MLflow tracking and the review screen.
 
 ## 2026-12-19 · Phase 4 complete
 
@@ -250,4 +319,4 @@ Phase 1 acceptance check:
 ### Open questions
 
 - Which local model handles tool calls and schema-constrained output reliably enough on the development Mac. Phase 2 measured extraction and Phase 4 measured tool calls. The Phase 6 benchmark settles it.
-- Whether the review screen in Phase 6 reuses the React and TypeScript setup from Atlas AI or stays a single server-rendered page.
+- Whether the review screen in Phase 6 reuses the React and TypeScript setup from Atlas AI or stays a single server-rendered page. Decided in Phase 6: server-rendered.
