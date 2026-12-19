@@ -104,7 +104,12 @@ def guard_select(query: str) -> str:
             f"{_values(INVOICE_STATUSES)}. Vendor statuses: "
             f"{_values(VENDOR_STATUSES)}. Purchase order statuses: "
             f"{_values(PURCHASE_ORDER_STATUSES)}. An invoice is unpaid while "
-            "status <> 'paid'."
+            "status != 'paid'."
+        )
+    if _status_compared_by_order(statement):
+        raise ToolError(
+            "A status cannot be compared with < or >. Use = or !=, for example "
+            "status != 'paid'."
         )
     return statement.sql(dialect="postgres")
 
@@ -113,15 +118,25 @@ def _values(statuses: tuple[str, ...]) -> str:
     return " | ".join(f"'{status}'" for status in statuses)
 
 
+def _is_status(node: object) -> bool:
+    return isinstance(node, exp.Column) and node.name.lower() == "status"
+
+
+def _status_compared_by_order(statement: exp.Expression) -> bool:
+    """Whether a status is compared with < or >, which a model writes by
+    mistake for "not equal" and which silently matches the wrong rows."""
+    return any(
+        _is_status(node.this) or _is_status(node.expression)
+        for node in statement.find_all(exp.LT, exp.LTE, exp.GT, exp.GTE)
+    )
+
+
 def _unknown_status(statement: exp.Expression) -> str | None:
     """The first text a status column is compared with that no status has."""
     known = {*INVOICE_STATUSES, *VENDOR_STATUSES, *PURCHASE_ORDER_STATUSES}
     for node in statement.find_all(exp.EQ, exp.NEQ, exp.In):
         sides = [node.this, *node.expressions, node.args.get("expression")]
-        if not any(
-            isinstance(side, exp.Column) and side.name.lower() == "status"
-            for side in sides
-        ):
+        if not any(_is_status(side) for side in sides):
             continue
         for side in sides:
             is_text = isinstance(side, exp.Literal) and side.is_string
@@ -487,7 +502,7 @@ TOOLS = [
         "- invoice_lines(id, invoice_id -> invoices.id, purchase_order_line_id -> "
         "purchase_order_lines.id, line_number, description, quantity, unit_price)\n"
         "- payments(id, invoice_id -> invoices.id, paid_on, amount, approval_id)\n"
-        "An invoice is unpaid while status <> 'paid'. "
+        "An invoice is unpaid while status != 'paid'. "
         f"At most {ROW_LIMIT} rows are returned. Today is {AS_OF.isoformat()}: "
         f"write DATE '{AS_OF.isoformat()}', never CURRENT_DATE or now().",
         RunSql,

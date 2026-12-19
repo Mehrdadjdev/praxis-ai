@@ -93,6 +93,16 @@ def test_guard_refuses_a_status_that_does_not_exist(query, unknown):
     assert "'received' | 'approved' | 'on_hold' | 'paid'" in str(error.value)
 
 
+def test_guard_refuses_a_status_compared_by_order():
+    for query in (
+        "SELECT count(*) FROM invoices WHERE status < 'paid'",
+        "SELECT count(*) FROM invoices i WHERE 'paid' >= i.status",
+    ):
+        with pytest.raises(ToolError, match="cannot be compared with < or >"):
+            guard_select(query)
+    assert guard_select("SELECT id FROM invoices WHERE total < 5 AND status != 'paid'")
+
+
 def test_guard_accepts_every_real_status_and_other_text_filters():
     for query in (
         "SELECT id FROM invoices WHERE status IN ('received', 'approved', 'on_hold')",
