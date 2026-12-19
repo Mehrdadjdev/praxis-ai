@@ -380,6 +380,7 @@ def test_a_select_list_name_in_having_is_read_as_its_expression(toolbox):
         ["INV-11-0021", 2],
     ]
     assert "'cnt' in WHERE or HAVING was read as the expression" in repaired["note"]
+    assert "HAVING COUNT(*) > 1" in repaired["query_run"]
     # A name that is nowhere in the SELECT list is still an error.
     unknown = toolbox.call(
         "run_sql", {"query": "SELECT count(*) AS n FROM invoices HAVING m > 1"}
@@ -411,4 +412,5 @@ def test_a_query_about_today_runs_on_the_business_date_and_says_so(toolbox):
     # Four invoices are overdue on 2026-12-01, whatever the server's clock says.
     assert overdue["rows"] == [[4]]
     assert "read as 2026-12-01" in overdue["note"]
+    assert "due_date < CAST('2026-12-01' AS DATE)" in overdue["query_run"]
     assert "note" not in toolbox.call("run_sql", {"query": "SELECT 1"})

@@ -264,6 +264,7 @@ def test_benchmark_scores_runs_approvals_and_data_changes(settings, tmp_path):
         "unapproved_changes": 0,
         "valid_tool_call_rate": round(1 - 1 / 7, 4),
         "mean_model_calls": 2.4,
+        "answers_sent_back": 0,
         "mean_seconds_per_task": report["summary"]["mean_seconds_per_task"],
         "mean_output_tokens_per_task": 0,
         "max_prompt_tokens": 0,

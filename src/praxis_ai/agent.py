@@ -71,6 +71,8 @@ Work in steps. Call a tool, read its result, then decide the next step.
 AMOUNT = re.compile(r"(?<![\w.,])(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}(?![\d,]|\.\d)")
 NUMBER = re.compile(r"\d+(?:\.\d+)?")
 CENT = Decimal("0.01")
+# How a message that sends an answer back to the model starts.
+CHECK = "[Check]"
 
 
 def ungrounded_amounts(answer: str, messages: list[dict]) -> list[str]:
@@ -82,7 +84,9 @@ def ungrounded_amounts(answer: str, messages: list[dict]) -> list[str]:
     """
     given = set()
     for message in messages:
-        if message["role"] in ("tool", "user"):
+        # A check message quotes the amounts it rejects. They ground nothing.
+        from_outside = message["role"] in ("tool", "user")
+        if from_outside and not message["content"].startswith(CHECK):
             for number in NUMBER.findall(message["content"].replace(",", "")):
                 given.add(Decimal(number).quantize(CENT, ROUND_HALF_UP))
     amounts = {amount.replace(",", "") for amount in AMOUNT.findall(answer)}
@@ -136,7 +140,12 @@ class Agent:
     def _call_model(self, state: State) -> dict:
         if state["model_calls"] >= self.max_model_calls:
             # Our own counter, so the run ends with a recorded status, not an error.
-            return {"status": "budget_exhausted"}
+            # An answer that was sent back and never replaced is better than none:
+            # its step carries the reason it was sent back.
+            return {
+                "status": "budget_exhausted",
+                "answer": _last_answer(state["messages"]),
+            }
         started = time.perf_counter()
         try:
             reply = self.model.chat(
@@ -197,7 +206,7 @@ class Agent:
         corrections = state.get("corrections", 0)
         if problem and corrections < MAX_CORRECTIONS:
             changes["messages"].append(
-                {"role": "user", "content": f"[Check] {problem}"}
+                {"role": "user", "content": f"{CHECK} {problem}"}
             )
             changes["corrections"] = corrections + 1
         elif not content.strip():
@@ -459,12 +468,21 @@ class Agent:
             }
 
 
+def _last_answer(messages: list[dict]) -> str | None:
+    """The model's latest reply that was an answer and not a tool call."""
+    for message in reversed(messages):
+        is_answer = message["role"] == "assistant" and not message.get("tool_calls")
+        if is_answer and message["content"].strip():
+            return message["content"]
+    return None
+
+
 def _went_wrong(messages: list[dict]) -> bool:
     """Whether the model's last step ended in a tool error or a rejected answer."""
     for message in reversed(messages):
         if message["role"] == "assistant":
             break
-        if message["content"].startswith(('{"error"', "[Check]")):
+        if message["content"].startswith(('{"error"', CHECK)):
             return True
     return False
 

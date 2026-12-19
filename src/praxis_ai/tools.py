@@ -176,7 +176,8 @@ def run_sql(connection: Connection, arguments: RunSql) -> dict:
         # The model used a SELECT-list name where PostgreSQL wants the expression,
         # a habit from other databases. What it meant is not in doubt, so the
         # code puts the expression in and says so.
-        result = _limited(connection, _inline_alias(query, alias))
+        query = _inline_alias(query, alias)
+        result = _limited(connection, query)
         notes.append(
             f"'{alias}' in WHERE or HAVING was read as the expression it names "
             "in the SELECT list."
@@ -193,7 +194,8 @@ def run_sql(connection: Connection, arguments: RunSql) -> dict:
         "truncated": len(rows) > ROW_LIMIT,
     }
     if notes:
-        answer["note"] = " ".join(notes)
+        # The query as it ran, so that a reviewer can run the same one.
+        answer |= {"note": " ".join(notes), "query_run": query}
     return answer
 
 

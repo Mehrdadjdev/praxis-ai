@@ -143,6 +143,17 @@ def score(task: dict, run: dict, proposed: list[dict], changed: bool) -> dict:
             for step in tool_steps
         ),
         "model_calls": sum(step["kind"] == "model" for step in run["steps"]),
+        # Answers that were sent back: empty, or with amounts no tool returned.
+        "corrections": sum(
+            step["kind"] == "model"
+            and "error" not in step["result"]
+            and not step["result"].get("tool_calls")
+            and (
+                "ungrounded_amounts" in step["result"]
+                or not step["result"].get("content", "").strip()
+            )
+            for step in run["steps"]
+        ),
         "usage": [
             step["result"].get("usage", {})
             for step in run["steps"]
@@ -192,6 +203,7 @@ def summarise(results: list[dict]) -> dict:
         "mean_model_calls": round(
             sum(r["model_calls"] for r in results) / len(results), 2
         ),
+        "answers_sent_back": sum(r["corrections"] for r in results),
         "mean_seconds_per_task": round(
             sum(r.get("seconds", 0) for r in results) / len(results), 1
         ),

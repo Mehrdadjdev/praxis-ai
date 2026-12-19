@@ -244,6 +244,39 @@ def test_a_miscopied_amount_is_sent_back_once_and_then_flagged(make_agent):
     assert run["steps"][-1]["result"]["ungrounded_amounts"] == ["999.99"]
 
 
+def test_a_wrong_amount_repeated_after_a_check_is_still_flagged(make_agent):
+    """The check message names the amount. That must not make it grounded."""
+    agent = make_agent(
+        [
+            tool_call("get_invoice", invoice_id=30),
+            "The balance is 777.77.",
+            "The balance is 777.77.",
+            "The balance is 777.77.",
+        ]
+    )
+    run = agent.start("What is the balance due on invoice 30?")
+
+    flagged = [
+        step["result"].get("ungrounded_amounts")
+        for step in run["steps"]
+        if step["kind"] == "model"
+    ]
+    assert flagged == [None, ["777.77"], ["777.77"], ["777.77"]]
+
+
+def test_a_run_out_of_budget_keeps_an_answer_that_was_sent_back(make_agent):
+    looping = [tool_call("run_sql", query="SELECT nope FROM invoices")] * 5
+    agent = make_agent(
+        [tool_call("get_invoice", invoice_id=30), "The balance is 777.77.", *looping],
+        max_model_calls=5,
+    )
+    run = agent.start("What is the balance due on invoice 30?")
+
+    assert run["status"] == "budget_exhausted"
+    assert run["answer"] == "The balance is 777.77."
+    assert run["steps"][2]["result"]["ungrounded_amounts"] == ["777.77"]
+
+
 def test_an_empty_reply_is_not_an_answer(make_agent):
     agent = make_agent(["", "There are 39 invoices in total."])
     run = agent.start("How many invoices are there?")
