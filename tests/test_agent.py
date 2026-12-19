@@ -358,3 +358,29 @@ def test_a_tool_call_written_into_the_text_is_run_as_a_call(make_agent):
     # Text that names no real tool is an answer, braces and all.
     assert run["status"] == "completed"
     assert run["answer"].startswith("There are 39 invoices.")
+
+
+def test_a_model_stuck_on_one_failing_call_loses_its_tools_and_must_answer(
+    make_agent,
+):
+    broken = tool_call("run_sql", query="SELECT nope FROM invoices")
+    agent = make_agent(
+        [broken, broken, broken, broken, "I could not count the invoices."]
+    )
+
+    run = agent.start("How many invoices are there?")
+
+    # Three failures of one call. From then on replies are made without tools:
+    # a call in one is not run, and the model is asked again for an answer.
+    calls = agent.model.calls
+    assert [call["tools"] is None for call in calls] == [
+        False,
+        False,
+        False,
+        True,
+        True,
+    ]
+    assert "Stop calling tools" in calls[3]["messages"][-1]["content"]
+    assert kinds(run).count("run_sql") == 3
+    assert run["status"] == "completed"
+    assert run["answer"] == "I could not count the invoices."

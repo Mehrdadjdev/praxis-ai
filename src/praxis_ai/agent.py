@@ -44,6 +44,8 @@ from praxis_ai.tools import Toolbox
 MAX_MODEL_CALLS = 8
 # How often one run sends an answer back to the model to be put right.
 MAX_CORRECTIONS = 2
+# How often a failing call may be sent again unchanged before the tools are taken away.
+MAX_REPEATS = 2
 
 SYSTEM_PROMPT = f"""\
 You are an accounts-payable assistant for Northgate Trading Ltd.
@@ -107,6 +109,8 @@ class State(TypedDict):
     corrections: int
     # Tool calls that returned an error, to notice one that is sent again.
     failed_calls: Annotated[list[str], operator.add]
+    # Set when the model keeps sending one failing call. It then gets no tools.
+    stuck: bool
 
 
 class Agent:
@@ -150,7 +154,8 @@ class Agent:
         try:
             reply = self.model.chat(
                 state["messages"],
-                tools=self.toolbox.specs(),
+                # A stuck model must answer: it has no tool left to repeat.
+                tools=None if state.get("stuck") else self.toolbox.specs(),
                 careful=_went_wrong(state["messages"]),
             )
         except ModelError as error:
@@ -169,6 +174,8 @@ class Agent:
         content = reply.get("content") or ""
         # A small model sometimes writes its tool call into the text.
         calls = calls or _calls_in_text(content, set(self.toolbox.tools))
+        if state.get("stuck"):
+            calls = []
         number = state["step"] + 1
         usage = {"seconds": round(time.perf_counter() - started, 2)} | (
             reply.get("usage") or {}
@@ -231,6 +238,7 @@ class Agent:
         number = state["step"]
         approval_id = None
         failed: list[str] = []
+        stuck = False
         for call in state["messages"][-1]["tool_calls"]:
             name, arguments = call["function"]["name"], call["function"]["arguments"]
             signature = json.dumps([name, arguments], sort_keys=True)
@@ -261,23 +269,37 @@ class Agent:
                         )
                         result = result | {"approval_id": approval_id}
             if "error" in result:
-                if signature in state.get("failed_calls", []) + failed:
+                earlier = (state.get("failed_calls", []) + failed).count(signature)
+                if earlier:
                     # A model can get stuck sending one failing call. Say so.
                     result = {
                         "error": f"{result['error']} You sent exactly this call "
                         "before and it failed the same way. Change it, or answer "
                         "with what you have."
                     }
+                stuck = stuck or earlier >= MAX_REPEATS
                 failed.append(signature)
             self._record(state, number, "tool", name, arguments, result)
             messages.append(
                 {"role": "tool", "tool_name": name, "content": json.dumps(result)}
+            )
+        if stuck:
+            # Telling it did not help, so the loop is ended by code: the next
+            # reply is made without tools and has to be an answer.
+            messages.append(
+                {
+                    "role": "user",
+                    "content": f"{CHECK} You keep sending a call that fails. Stop "
+                    "calling tools. Answer now with what the tools have returned, "
+                    "and say plainly what you could not find out.",
+                }
             )
         return {
             "messages": messages,
             "step": number,
             "approval_id": approval_id,
             "failed_calls": failed,
+            "stuck": stuck or state.get("stuck", False),
         }
 
     def _after_tools(self, state: State) -> str:
@@ -377,6 +399,7 @@ class Agent:
             "approval_id": None,
             "corrections": 0,
             "failed_calls": [],
+            "stuck": False,
         }
         return self._advance(run_id, state)
 
