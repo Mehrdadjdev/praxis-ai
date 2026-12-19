@@ -50,7 +50,20 @@ def _trace(run: dict) -> str:
             )
             if "error" in step["result"]:
                 detail = escape(step["result"]["error"])
-            result = ""
+            # What a reviewer should know about this reply: amounts no tool
+            # returned, and the model's reasoning, folded away until asked for.
+            notes = []
+            if flagged := step["result"].get("ungrounded_amounts"):
+                notes.append(
+                    "<strong>Amounts in no tool result:</strong> "
+                    f"{escape(', '.join(flagged))}"
+                )
+            if reasoning := step["result"].get("reasoning"):
+                notes.append(
+                    "<details><summary>Reasoning</summary>"
+                    f"<pre>{escape(reasoning)}</pre></details>"
+                )
+            result = "".join(notes)
         else:
             what = f"{step['kind']}: {step['name']}"
             detail = _json(step["arguments"])

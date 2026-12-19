@@ -216,3 +216,36 @@ def test_the_agent_is_opened_once_and_closed_when_the_application_stops(monkeypa
         assert get_agent() is get_agent()
         assert events == ["opened"]
     assert events == ["opened", "closed"]
+
+
+def test_a_run_page_shows_flagged_amounts_and_folds_the_reasoning_away():
+    step = {
+        "number": 1,
+        "kind": "model",
+        "name": None,
+        "arguments": None,
+        "result": {
+            "content": "The balance is 777.77.",
+            "tool_calls": [],
+            "usage": {"seconds": 1.5},
+            "ungrounded_amounts": ["777.77"],
+            "reasoning": "The invoice says <b>777.77</b>.",
+        },
+    }
+    run = {
+        "id": "r" * 36,
+        "task": "t",
+        "model": "m",
+        "status": "completed",
+        "answer": "The balance is 777.77.",
+        "steps": [step],
+        "approvals": [],
+    }
+
+    page = render_run(run)
+
+    assert "model · 1.5 s" in page
+    assert "<strong>Amounts in no tool result:</strong> 777.77" in page
+    assert "<details><summary>Reasoning</summary>" in page
+    assert "&lt;b&gt;777.77&lt;/b&gt;" in page
+    assert "<b>777.77</b>" not in page
