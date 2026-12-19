@@ -96,7 +96,37 @@ def guard_select(query: str) -> str:
             f"Do not use the current date. Today is {AS_OF.isoformat()} in this "
             f"data: write DATE '{AS_OF.isoformat()}' instead."
         )
+    if (unknown := _unknown_status(statement)) is not None:
+        # Such a filter would match nothing, and "no rows" reads like an answer.
+        raise ToolError(
+            f"There is no status '{unknown}'. Invoice statuses: "
+            f"{_values(INVOICE_STATUSES)}. Vendor statuses: "
+            f"{_values(VENDOR_STATUSES)}. Purchase order statuses: "
+            f"{_values(PURCHASE_ORDER_STATUSES)}. An invoice is unpaid while "
+            "status <> 'paid'."
+        )
     return statement.sql(dialect="postgres")
+
+
+def _values(statuses: tuple[str, ...]) -> str:
+    return " | ".join(f"'{status}'" for status in statuses)
+
+
+def _unknown_status(statement: exp.Expression) -> str | None:
+    """The first text a status column is compared with that no status has."""
+    known = {*INVOICE_STATUSES, *VENDOR_STATUSES, *PURCHASE_ORDER_STATUSES}
+    for node in statement.find_all(exp.EQ, exp.NEQ, exp.In):
+        sides = [node.this, *node.expressions, node.args.get("expression")]
+        if not any(
+            isinstance(side, exp.Column) and side.name.lower() == "status"
+            for side in sides
+        ):
+            continue
+        for side in sides:
+            is_text = isinstance(side, exp.Literal) and side.is_string
+            if is_text and side.this not in known:
+                return side.this
+    return None
 
 
 def run_sql(connection: Connection, arguments: RunSql) -> dict:
@@ -343,10 +373,6 @@ def report(connection: Connection, arguments: ReportRequest) -> dict:
 
 
 # --- Toolbox -------------------------------------------------------------------
-
-
-def _values(statuses: tuple[str, ...]) -> str:
-    return " | ".join(f"'{status}'" for status in statuses)
 
 
 @dataclass(frozen=True)

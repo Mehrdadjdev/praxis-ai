@@ -75,6 +75,34 @@ def test_guard_accepts_selects_with_joins_ctes_and_unions():
         assert guard_select(query)
 
 
+@pytest.mark.parametrize(
+    "query, unknown",
+    [
+        ("SELECT count(*) FROM invoices WHERE status = 'unpaid'", "unpaid"),
+        (
+            "SELECT id FROM invoices i WHERE i.status IN ('received', 'open', 'due')",
+            "due",
+        ),
+        ("SELECT id FROM invoices WHERE 'overdue' = status", "overdue"),
+        ("SELECT id FROM vendors WHERE status <> 'Active'", "Active"),
+    ],
+)
+def test_guard_refuses_a_status_that_does_not_exist(query, unknown):
+    with pytest.raises(ToolError, match=f"There is no status '{unknown}'") as error:
+        guard_select(query)
+    assert "'received' | 'approved' | 'on_hold' | 'paid'" in str(error.value)
+
+
+def test_guard_accepts_every_real_status_and_other_text_filters():
+    for query in (
+        "SELECT id FROM invoices WHERE status IN ('received', 'approved', 'on_hold')",
+        "SELECT id FROM vendors WHERE status = 'blocked' AND name = 'unpaid'",
+        "SELECT id FROM purchase_orders WHERE status <> 'closed'",
+        "SELECT id FROM invoices i JOIN vendors v ON v.status = i.status",
+    ):
+        assert guard_select(query)
+
+
 # --- The SQL tool against PostgreSQL --------------------------------------------
 
 
