@@ -39,7 +39,7 @@ from praxis_ai.db import DatabaseSettings, connection_string, create_database_en
 from praxis_ai.llm import Model, ModelError, ModelSettings, OllamaModel
 from praxis_ai.models import Run, RunStep
 from praxis_ai.seed import AS_OF
-from praxis_ai.tools import Toolbox
+from praxis_ai.tools import MORE_THAN_ONE, Toolbox
 
 # Enough for a task of several steps with a few corrections. A fast model makes
 # each call in seconds, so the budget guards against loops more than against cost.
@@ -87,6 +87,7 @@ PROMISE = re.compile(
     r"(?:we|i|you) (?:would )?need to (?:run|check|find|look|query))\b",
     re.IGNORECASE,
 )
+SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
 # A reply that claims to propose an action. Only a draft tool proposes one.
 PROPOSAL = re.compile(
     r"\bi(?: am|'m)? (?:propos\w+|recommend\w*|suggest\w*) "
@@ -121,6 +122,21 @@ INVOICE_NUMBER = re.compile(r"INV-\d{2}-\d{4}", re.IGNORECASE)
 NOT_GIVEN = "is in neither the task nor a tool result."
 
 
+def _gives_ids(message: dict) -> bool:
+    """Whether ids in this message are ids the model was given.
+
+    An error can repeat the model's own guess: a refusal names the id it
+    refuses, and a database error quotes the query. Only the error that lists
+    the invoices or vendors a reference fits hands out ids.
+    """
+    content = message["content"]
+    if message["role"] == "user":
+        return not content.startswith(CHECK)
+    if message["role"] != "tool":
+        return False
+    return not content.startswith('{"error"') or MORE_THAN_ONE in content
+
+
 def guessed_id(arguments: dict, messages: list[dict]) -> str | None:
     """Why a call is refused, when it carries an id the model was never given.
 
@@ -128,15 +144,7 @@ def guessed_id(arguments: dict, messages: list[dict]) -> str | None:
     about INV-11-0002 and calls a tool with invoice id 11 has made the id up
     from the number, and would act on another invoice.
     """
-    # A refusal names the id it refuses, so it grounds nothing. Other errors
-    # do: "that number is on invoices 8 and 9" is how the model learns the ids.
-    given = " ".join(
-        message["content"]
-        for message in messages
-        if message["role"] in ("user", "tool")
-        and NOT_GIVEN not in message["content"]
-        and not message["content"].startswith(CHECK)
-    )
+    given = " ".join(m["content"] for m in messages if _gives_ids(m))
     asked = " ".join(m["content"] for m in messages if m["role"] == "user")
     for key, kind in ID_ARGUMENTS.items():
         value = arguments.get(key)
@@ -280,7 +288,7 @@ class Agent:
             problem = "Your reply was empty. Call a tool, or answer the question."
             # The same context would give the same empty reply again.
             changes["repeats"] = state.get("repeats", 0) + 1
-        elif PROMISE.search(content) and not state.get("stuck"):
+        elif _announces_a_step(content) and not state.get("stuck"):
             problem = (
                 "You said what you would do next but called no tool. Do it now "
                 "with a tool call. If nothing is left to do, give your final "
@@ -625,6 +633,16 @@ def _calls_in_text(content: str, tools: set[str]) -> list[dict]:
                 calls.append({"name": value["name"], "arguments": arguments})
         position = content.find("{", end)
     return calls
+
+
+def _announces_a_step(content: str) -> bool:
+    """Whether a reply ends by saying what the model is about to do.
+
+    Only the closing sentence counts. "I'll help with that. However, no tool
+    can add a vendor." opens politely and is a complete answer.
+    """
+    closing = SENTENCE_END.split(content.strip())[-1]
+    return PROMISE.search(closing) is not None
 
 
 def _has_drafted(messages: list[dict]) -> bool:

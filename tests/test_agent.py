@@ -427,6 +427,19 @@ def test_an_id_must_come_from_the_task_or_a_tool_result(task, arguments, refused
     assert (guessed_id(arguments, messages) is not None) is refused
 
 
+def test_an_error_that_repeats_the_models_own_query_gives_no_ids():
+    messages = [
+        {"role": "user", "content": "Hold INV-11-0002."},
+        {
+            "role": "tool",
+            "content": '{"error": "The database rejected the query: column nope '
+            'does not exist in SELECT nope FROM invoices WHERE id = 11"}',
+        },
+    ]
+
+    assert guessed_id({"invoice_id": 11}, messages) is not None
+
+
 def test_an_id_from_a_tool_result_is_accepted_and_a_guess_is_sent_back(make_agent):
     agent = make_agent(
         [
@@ -494,6 +507,19 @@ def test_a_reply_that_only_announces_a_step_is_sent_back(make_agent):
     # "I will not" announces nothing, so the last reply is the answer.
     assert run["status"] == "completed"
     assert run["answer"].startswith("There are 39 invoices.")
+
+
+def test_a_polite_opening_is_not_an_announced_step(make_agent):
+    answer = (
+        "I'll help you with that. However, no tool can add a vendor. "
+        "Please add Acme Ltd in the accounting system."
+    )
+    agent = make_agent([answer])
+
+    run = agent.start("Add a new vendor called Acme Ltd.")
+
+    assert len(agent.model.calls) == 1
+    assert run["answer"] == answer
 
 
 def test_a_reply_that_claims_a_proposal_without_a_draft_is_sent_back(make_agent):

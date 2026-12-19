@@ -299,6 +299,20 @@ def test_hold_and_vendor_drafts_validate_their_arguments(toolbox):
         assert "error" in toolbox.call(name, arguments), (name, arguments)
 
 
+def test_ids_are_advertised_as_text_first_and_schemas_carry_no_titles(toolbox):
+    specs = {spec["function"]["name"]: spec["function"] for spec in toolbox.specs()}
+
+    # Told "integer", a model with only INV-11-0002 to go on sends 11.
+    invoice_id = specs["get_invoice"]["parameters"]["properties"]["invoice_id"]
+    assert invoice_id["type"] == ["string", "integer"]
+    vendor = specs["draft_vendor_status_change"]["parameters"]["properties"]
+    assert vendor["vendor_id"]["type"] == ["string", "integer"]
+    assert "title" not in str(specs)
+    # Both forms still run.
+    assert toolbox.call("get_invoice", {"invoice_id": "5"})["id"] == 5
+    assert toolbox.call("get_invoice", {"invoice_id": 5})["id"] == 5
+
+
 def test_sql_tool_description_names_every_column_and_status_value(engines):
     """The model writes SQL from this text alone, so it must match the schema."""
     description = Toolbox(engines["readonly"]).tools["run_sql"].description

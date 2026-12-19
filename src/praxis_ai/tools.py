@@ -291,15 +291,20 @@ def _repair(query: str, error: DBAPIError) -> tuple[str, str] | None:
 # --- Lookups -------------------------------------------------------------------
 
 
+# Both are advertised as text first. Told that an id is an integer, a model that
+# has only an invoice number makes an integer up from its digits.
 INVOICE_ID = (
-    "The invoices.id, for example 30. If you only have the invoice number, "
-    "for example INV-08-0005, pass that instead."
+    "The invoice's id, a whole number, or its invoice number, text that starts "
+    "with INV-. Pass it exactly as the task or a tool result gives it."
 )
-VENDOR_ID = "The vendors.id, for example 3. Or pass the vendor's name instead."
+VENDOR_ID = "The vendor's id, a whole number, or the vendor's name."
+AS_TEXT = {"type": ["string", "integer"]}
+# Part of the two errors that list the ids a number or a name fits.
+MORE_THAN_ONE = "more than one"
 
 
 class InvoiceId(Arguments):
-    invoice_id: int = Field(description=INVOICE_ID)
+    invoice_id: int = Field(description=INVOICE_ID, json_schema_extra=AS_TEXT)
 
 
 class PurchaseOrderNumber(Arguments):
@@ -436,12 +441,12 @@ def three_way_match(connection: Connection, arguments: InvoiceId) -> dict:
 
 
 class HoldDraft(Arguments):
-    invoice_id: int = Field(description=INVOICE_ID)
+    invoice_id: int = Field(description=INVOICE_ID, json_schema_extra=AS_TEXT)
     reason: Reason = Field(description="Why the invoice should not be paid yet.")
 
 
 class VendorStatusDraft(Arguments):
-    vendor_id: int = Field(description=VENDOR_ID)
+    vendor_id: int = Field(description=VENDOR_ID, json_schema_extra=AS_TEXT)
     status: Literal[VENDOR_STATUSES]
     reason: Reason
 
@@ -544,7 +549,7 @@ def _invoice_id(connection: Connection, number: str) -> int:
         )
     if len(ids) > 1:
         raise ToolError(
-            f"Invoice number {number} is on more than one invoice: ids {ids}. "
+            f"Invoice number {number} is on {MORE_THAN_ONE} invoice: ids {ids}. "
             "Call the tool again with one of these ids."
         )
     return ids[0]
@@ -564,7 +569,7 @@ def _vendor_id(connection: Connection, name: str) -> int:
         raise ToolError(f"There is no vendor named {name!r}.")
     if len(vendors) > 1:
         found = ", ".join(f"{vendor.name} (id {vendor.id})" for vendor in vendors)
-        raise ToolError(f"{name!r} fits more than one vendor: {found}. Use one id.")
+        raise ToolError(f"{name!r} fits {MORE_THAN_ONE} vendor: {found}. Use one id.")
     return vendors[0].id
 
 
@@ -582,6 +587,17 @@ def resolve_references(connection: Connection, arguments: dict) -> dict:
 
 
 # --- Toolbox -------------------------------------------------------------------
+
+
+def _plain(schema: dict) -> dict:
+    """A JSON schema without the titles Pydantic adds, which tell a model nothing."""
+    kept = {key: value for key, value in schema.items() if key != "title"}
+    if "properties" in kept:
+        kept["properties"] = {
+            name: {key: value for key, value in prop.items() if key != "title"}
+            for name, prop in kept["properties"].items()
+        }
+    return kept
 
 
 @dataclass(frozen=True)
@@ -678,7 +694,7 @@ class Toolbox:
                 "function": {
                     "name": tool.name,
                     "description": tool.description,
-                    "parameters": tool.arguments.model_json_schema(),
+                    "parameters": _plain(tool.arguments.model_json_schema()),
                 },
             }
             for tool in self.tools.values()
