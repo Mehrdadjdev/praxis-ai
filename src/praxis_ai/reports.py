@@ -26,6 +26,8 @@ AGEING_BUCKETS = {
         f"i.due_date < {TODAY} - 30 AND i.due_date >= {TODAY} - 60"
     ),
     "More than 60 days overdue": f"i.due_date < {TODAY} - 60",
+    # The total of the three rows above, so that nobody has to add them up.
+    "All overdue": f"i.due_date < {TODAY}",
 }
 
 EXCEPTION_QUERIES = {

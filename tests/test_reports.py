@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import pytest
 from sqlalchemy import text
 
@@ -50,14 +52,25 @@ def test_reports_use_the_business_date_and_not_the_clock(toolbox, engines):
             )
         )
     ageing = toolbox.call("build_report", {"kind": "ageing"})["figures"]
-    overdue = sum(
-        int(figure["value"])
+    counts = {
+        figure["label"]: int(figure["value"])
         for figure in ageing
-        if "overdue: invoices" in figure["label"]
-    )
+        if figure["label"].endswith(": invoices")
+    }
+    total = counts.pop("All overdue: invoices")
+    amounts = {
+        figure["label"]: Decimal(figure["value"])
+        for figure in ageing
+        if figure["label"].endswith(": amount")
+    }
 
     assert by_clock > PLANTED["overdue"]
-    assert overdue == PLANTED["overdue"]
+    assert total == PLANTED["overdue"]
+    # The total row is the sum of the three overdue rows.
+    assert total == sum(n for label, n in counts.items() if "overdue" in label)
+    assert amounts.pop("All overdue: amount") == sum(
+        amount for label, amount in amounts.items() if "overdue" in label
+    )
 
 
 def test_spend_report_totals_agree_with_the_dataset(toolbox):
