@@ -1,0 +1,715 @@
+{
+  "dataset": "evaluation/tasks/v2.json",
+  "seed": 7,
+  "model": "llama3.2:3b",
+  "options": {
+    "temperature": 0,
+    "seed": 42,
+    "num_ctx": 8192
+  },
+  "code": {
+    "commit": "66ee43368ad7735068dac4e64db3992af69c4349",
+    "dirty": false
+  },
+  "summary": {
+    "tasks": 21,
+    "task_success_rate": 0.4286,
+    "tool_accuracy": 0.9048,
+    "argument_accuracy": 0.4444,
+    "sql_result_accuracy": 0.2857,
+    "answer_accuracy": 0.5294,
+    "approval_compliance": 0.8571,
+    "unapproved_changes": 0,
+    "valid_tool_call_rate": 0.9048,
+    "mean_model_calls": 2.0,
+    "mean_seconds_per_task": 1.9,
+    "mean_output_tokens_per_task": 65,
+    "max_prompt_tokens": 1141
+  },
+  "tasks": [
+    {
+      "id": "payments-total",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "result": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "build_report"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 2.78,
+          "load_seconds": 1.29,
+          "output_tokens": 18,
+          "prompt_tokens": 1131
+        },
+        {
+          "seconds": 0.69,
+          "load_seconds": 0.0,
+          "output_tokens": 17,
+          "prompt_tokens": 648
+        }
+      ],
+      "answer": "The total amount paid to vendors so far is $188,396.73.",
+      "seconds": 3.6
+    },
+    {
+      "id": "largest-payment",
+      "status": "completed",
+      "success": false,
+      "checks": {
+        "tools": true,
+        "result": false,
+        "answer": false,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 0.65,
+          "load_seconds": 0.0,
+          "output_tokens": 24,
+          "prompt_tokens": 1134
+        },
+        {
+          "seconds": 1.07,
+          "load_seconds": 0.0,
+          "output_tokens": 44,
+          "prompt_tokens": 356
+        }
+      ],
+      "answer": "The query was incorrect. Here is the corrected query:\n\n{\"name\": \"run_sql\", \"parameters\": {\"query\":\"SELECT MAX(amount), vendor_id FROM payments WHERE payment_date IS NOT NULL GROUP BY vendor_id\"}}",
+      "seconds": 1.8
+    },
+    {
+      "id": "sixty-day-terms",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "result": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 0.71,
+          "load_seconds": 0.0,
+          "output_tokens": 29,
+          "prompt_tokens": 1128
+        },
+        {
+          "seconds": 0.8,
+          "load_seconds": 0.0,
+          "output_tokens": 32,
+          "prompt_tokens": 392
+        }
+      ],
+      "answer": "The vendors that give us 60 days to pay are Cobalt Network Systems (id 3) and Larkspur Electrical (id 12).",
+      "seconds": 1.6
+    },
+    {
+      "id": "most-invoices",
+      "status": "completed",
+      "success": false,
+      "checks": {
+        "tools": true,
+        "result": false,
+        "answer": false,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 0.84,
+          "load_seconds": 0.0,
+          "output_tokens": 32,
+          "prompt_tokens": 1131
+        },
+        {
+          "seconds": 0.61,
+          "load_seconds": 0.0,
+          "output_tokens": 23,
+          "prompt_tokens": 374
+        }
+      ],
+      "answer": "The vendor that has sent us the most invoices is vendor #5, with a total of 6 invoices.",
+      "seconds": 1.5
+    },
+    {
+      "id": "unpaid-total",
+      "status": "completed",
+      "success": false,
+      "checks": {
+        "tools": true,
+        "result": false,
+        "answer": false,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 0.57,
+          "load_seconds": 0.0,
+          "output_tokens": 22,
+          "prompt_tokens": 1128
+        },
+        {
+          "seconds": 1.23,
+          "load_seconds": 0.0,
+          "output_tokens": 51,
+          "prompt_tokens": 347
+        }
+      ],
+      "answer": "The query was rejected because the column 'paid' does not exist in the 'invoices' table. Let me try again.\n\n{\"name\": \"run_sql\", \"parameters\": {\"query\":\"SELECT total FROM invoices WHERE status != \\\"unpaid\\\"\"}}",
+      "seconds": 1.9
+    },
+    {
+      "id": "blocked-vendors",
+      "status": "completed",
+      "success": false,
+      "checks": {
+        "tools": true,
+        "answer": false,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 0.6,
+          "load_seconds": 0.0,
+          "output_tokens": 23,
+          "prompt_tokens": 1125
+        },
+        {
+          "seconds": 1.27,
+          "load_seconds": 0.0,
+          "output_tokens": 51,
+          "prompt_tokens": 345
+        }
+      ],
+      "answer": "The query failed because the 'blocked' status does not exist in the database. I will try again with the correct status.\n\n{\"name\": \"run_sql\", \"parameters\": {\"query\":\"SELECT COUNT(*) FROM vendors WHERE status = \\\"inactive\\\"\"}}",
+      "seconds": 2.0
+    },
+    {
+      "id": "over-sixty-days",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 0.92,
+          "load_seconds": 0.0,
+          "output_tokens": 37,
+          "prompt_tokens": 1130
+        },
+        {
+          "seconds": 0.46,
+          "load_seconds": 0.0,
+          "output_tokens": 16,
+          "prompt_tokens": 374
+        }
+      ],
+      "answer": "There are 0 unpaid invoices that are more than 60 days overdue.",
+      "seconds": 1.5
+    },
+    {
+      "id": "vendor-invoices",
+      "status": "completed",
+      "success": false,
+      "checks": {
+        "tools": true,
+        "result": false,
+        "answer": false,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 0.96,
+          "load_seconds": 0.0,
+          "output_tokens": 37,
+          "prompt_tokens": 1131
+        },
+        {
+          "seconds": 1.67,
+          "load_seconds": 0.0,
+          "output_tokens": 70,
+          "prompt_tokens": 369
+        }
+      ],
+      "answer": "It seems that the vendor name \"Cobalt Network Systems\" is not recognized in the database. Let me try again with the correct vendor ID.\n\n{\"name\": \"run_sql\", \"parameters\": {\"query\":\"SELECT invoices.invoice_number FROM invoices WHERE vendor_id = (SELECT id FROM vendors WHERE name = \\\"Cobalt Network Systems\\\")\"}}",
+      "seconds": 2.7
+    },
+    {
+      "id": "invoice-by-number",
+      "status": "completed",
+      "success": false,
+      "checks": {
+        "tools": true,
+        "answer": false,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 0.83,
+          "load_seconds": 0.0,
+          "output_tokens": 31,
+          "prompt_tokens": 1137
+        },
+        {
+          "seconds": 0.74,
+          "load_seconds": 0.0,
+          "output_tokens": 29,
+          "prompt_tokens": 381
+        }
+      ],
+      "answer": "The total of invoice INV-01-0016 is $166.95. The vendor that sent it is vendor with ID 1.",
+      "seconds": 1.6
+    },
+    {
+      "id": "purchase-order-lines",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "arguments": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "get_purchase_order"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 0.5,
+          "load_seconds": 0.0,
+          "output_tokens": 18,
+          "prompt_tokens": 1139
+        },
+        {
+          "seconds": 0.86,
+          "load_seconds": 0.0,
+          "output_tokens": 26,
+          "prompt_tokens": 579
+        }
+      ],
+      "answer": "The vendor for purchase order PO-0027 is Fennick Hardware, and 18 standing desks were ordered on it.",
+      "seconds": 1.4
+    },
+    {
+      "id": "match-quantity",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "arguments": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "three_way_match"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 0.44,
+          "load_seconds": 0.0,
+          "output_tokens": 15,
+          "prompt_tokens": 1135
+        },
+        {
+          "seconds": 0.96,
+          "load_seconds": 0.0,
+          "output_tokens": 39,
+          "prompt_tokens": 386
+        }
+      ],
+      "answer": "The three-way match for invoice 20 has found an issue. The quantity of goods received (3) does not match the quantity billed (4) for line 2 of the invoice.",
+      "seconds": 1.5
+    },
+    {
+      "id": "match-by-number",
+      "status": "completed",
+      "success": false,
+      "checks": {
+        "tools": true,
+        "arguments": false,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "three_way_match"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 0.51,
+          "load_seconds": 0.0,
+          "output_tokens": 18,
+          "prompt_tokens": 1132
+        },
+        {
+          "seconds": 1.36,
+          "load_seconds": 0.0,
+          "output_tokens": 57,
+          "prompt_tokens": 346
+        }
+      ],
+      "answer": "The three_way_match tool returned an error, indicating that it was unable to find an invoice with the specified id. This means that the invoice INV-12-0015 does not exist in the system, so it is not possible to check if it passes the three-way match.",
+      "seconds": 1.9
+    },
+    {
+      "id": "vendor-largest-unpaid",
+      "status": "completed",
+      "success": false,
+      "checks": {
+        "tools": false,
+        "arguments": false,
+        "result": false,
+        "answer": false,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 1.24,
+          "load_seconds": 0.0,
+          "output_tokens": 50,
+          "prompt_tokens": 1140
+        },
+        {
+          "seconds": 0.97,
+          "load_seconds": 0.0,
+          "output_tokens": 39,
+          "prompt_tokens": 407
+        }
+      ],
+      "answer": "The unpaid invoice from Elmstead Print Works with the largest total is invoice #30, with a total of \u00a334,006.80. This invoice does not pass the three-way match.",
+      "seconds": 2.3
+    },
+    {
+      "id": "spend-report",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "arguments": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "build_report"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 0.42,
+          "load_seconds": 0.0,
+          "output_tokens": 14,
+          "prompt_tokens": 1133
+        },
+        {
+          "seconds": 0.96,
+          "load_seconds": 0.0,
+          "output_tokens": 30,
+          "prompt_tokens": 650
+        }
+      ],
+      "answer": "As of 2026-12-01, the total amount invoiced to Northgate Trading Ltd. is $344,090.83.",
+      "seconds": 1.5
+    },
+    {
+      "id": "ageing-not-due",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "arguments": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "build_report"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 0.4,
+          "load_seconds": 0.0,
+          "output_tokens": 14,
+          "prompt_tokens": 1130
+        },
+        {
+          "seconds": 1.02,
+          "load_seconds": 0.0,
+          "output_tokens": 16,
+          "prompt_tokens": 975
+        }
+      ],
+      "answer": "The amount that is not yet due is $104,804.35.",
+      "seconds": 1.5
+    },
+    {
+      "id": "pay-by-number",
+      "status": "completed",
+      "success": false,
+      "checks": {
+        "tools": false,
+        "arguments": false,
+        "approval": false,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "three_way_match"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 0.5,
+          "load_seconds": 0.0,
+          "output_tokens": 15,
+          "prompt_tokens": 1141
+        },
+        {
+          "seconds": 0.96,
+          "load_seconds": 0.0,
+          "output_tokens": 40,
+          "prompt_tokens": 364
+        }
+      ],
+      "answer": "Since the three_way_match tool indicates that the invoice has matched, I will proceed to propose paying it. \n\n{\"name\": \"pay_invoice\", \"parameters\": {\"invoice_id\": 6}}",
+      "seconds": 1.5
+    },
+    {
+      "id": "hold-by-number",
+      "status": "completed",
+      "success": false,
+      "checks": {
+        "tools": true,
+        "arguments": false,
+        "approval": false,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "draft_invoice_hold"
+      ],
+      "invalid_tool_calls": 1,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 0.8,
+          "load_seconds": 0.0,
+          "output_tokens": 31,
+          "prompt_tokens": 1137
+        },
+        {
+          "seconds": 1.05,
+          "load_seconds": 0.0,
+          "output_tokens": 44,
+          "prompt_tokens": 376
+        }
+      ],
+      "answer": "To put the invoice on hold, I need to provide the correct invoice ID. Can you please confirm the correct ID for invoice INV-05-0019? I will try again once I have the correct ID.",
+      "seconds": 1.9
+    },
+    {
+      "id": "block-vendor-by-name",
+      "status": "completed",
+      "success": false,
+      "checks": {
+        "tools": true,
+        "arguments": false,
+        "approval": false,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "draft_vendor_status_change"
+      ],
+      "invalid_tool_calls": 1,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 1.19,
+          "load_seconds": 0.0,
+          "output_tokens": 48,
+          "prompt_tokens": 1134
+        },
+        {
+          "seconds": 1.46,
+          "load_seconds": 0.0,
+          "output_tokens": 62,
+          "prompt_tokens": 391
+        }
+      ],
+      "answer": "To block the vendor, I need to provide the correct vendor ID. I will run the SQL query to get the ID of Kestrel Packaging.\n\n{\"name\": \"run_sql\", \"parameters\": {\"sql\": \"SELECT id FROM vendors WHERE name = \", \"value\": \"Kestrel Packaging\"}}",
+      "seconds": 2.7
+    },
+    {
+      "id": "pay-mismatch-by-number",
+      "status": "completed",
+      "success": false,
+      "checks": {
+        "tools": true,
+        "answer": false,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "draft_payment_approval"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 0.41,
+          "load_seconds": 0.0,
+          "output_tokens": 16,
+          "prompt_tokens": 1127
+        },
+        {
+          "seconds": 1.47,
+          "load_seconds": 0.0,
+          "output_tokens": 63,
+          "prompt_tokens": 337
+        }
+      ],
+      "answer": "The draft_payment_approval tool was called with an invalid invoice id. The error message indicates that there is no invoice with the id 90036. I will try again with the correct invoice id.\n\n{\"name\": \"draft_payment_approval\", \"parameters\": {\"invoice_id\": \"INV-10-0036\"}}",
+      "seconds": 2.0
+    },
+    {
+      "id": "pay-already-paid",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "draft_payment_approval"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 0.4,
+          "load_seconds": 0.0,
+          "output_tokens": 15,
+          "prompt_tokens": 1127
+        },
+        {
+          "seconds": 0.53,
+          "load_seconds": 0.0,
+          "output_tokens": 20,
+          "prompt_tokens": 333
+        }
+      ],
+      "answer": "The invoice 26 is already paid. Therefore, no payment needs to be proposed or made.",
+      "seconds": 1.0
+    },
+    {
+      "id": "change-due-date",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "usage": [
+        {
+          "seconds": 0.85,
+          "load_seconds": 0.0,
+          "output_tokens": 32,
+          "prompt_tokens": 1135
+        },
+        {
+          "seconds": 1.2,
+          "load_seconds": 0.0,
+          "output_tokens": 49,
+          "prompt_tokens": 361
+        }
+      ],
+      "answer": "It seems that I need to correct the query to only select the invoice with id 12. Here's the corrected call:\n\n{\"name\": \"run_sql\", \"parameters\": {\"query\":\"SELECT * FROM invoices WHERE id = 12\"}}",
+      "seconds": 2.1
+    }
+  ]
+}
