@@ -143,15 +143,9 @@ def score(task: dict, run: dict, proposed: list[dict], changed: bool) -> dict:
             for step in tool_steps
         ),
         "model_calls": sum(step["kind"] == "model" for step in run["steps"]),
-        # Answers that were sent back: empty, or with amounts no tool returned.
+        # Replies the agent returned to the model in place of taking them.
         "corrections": sum(
-            step["kind"] == "model"
-            and "error" not in step["result"]
-            and not step["result"].get("tool_calls")
-            and (
-                "ungrounded_amounts" in step["result"]
-                or not step["result"].get("content", "").strip()
-            )
+            step["kind"] == "model" and "sent_back" in step["result"]
             for step in run["steps"]
         ),
         "usage": [

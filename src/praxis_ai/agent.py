@@ -60,6 +60,8 @@ unpaid and its due_date is before today.
 
 Work in steps. Call a tool, read its result, then decide the next step.
 - Use the tools for every fact. Never guess a number, a name or an id.
+- Do not calculate yourself. For a sum, an average, a count, a difference or
+  the days between two dates, use run_sql.
 - "Invoice 30" means the invoice with id 30. An invoice number such as
   INV-08-0005 is not an id: pass the number itself to a tool.
 - Name a vendor by its name, not by its id. Join vendors to get the name.
@@ -75,10 +77,10 @@ Work in steps. Call a tool, read its result, then decide the next step.
 """
 
 
-# An amount of money as a model writes it: 34006.80 or 34,006.80.
-AMOUNT = re.compile(r"(?<![\w.,])(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}(?![\d,]|\.\d)")
+# A figure as a model writes it: 594, 29.7, 34006.80 or 34,006.80. Not part of a
+# date, an invoice number or a word.
+FIGURE = re.compile(r"(?<![\w.,-])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?![\w-]|[.,]\d)")
 NUMBER = re.compile(r"\d+(?:\.\d+)?")
-CENT = Decimal("0.01")
 # How a message that sends an answer back to the model starts.
 CHECK = "[Check]"
 # A reply that says what the model is about to do, and does not do it.
@@ -96,22 +98,36 @@ PROPOSAL = re.compile(
 )
 
 
-def ungrounded_amounts(answer: str, messages: list[dict]) -> list[str]:
-    """Amounts in the answer that no tool result and no user message contains.
+def ungrounded_numbers(answer: str, messages: list[dict]) -> list[str]:
+    """Figures in the answer that the model was not given and so worked out itself.
 
-    A small model sometimes miscopies a figure, or adds figures up itself. The
-    check is done by code: an amount counts as grounded when some number the
-    model was given equals it to the cent.
+    A small model miscopies a figure, or adds, averages and subtracts in its
+    head and gets it wrong. Code checks instead of trusting it: a figure counts
+    as given when a tool result or the task holds a number that equals it once
+    rounded to the same number of decimals.
+
+    Checked are figures with a decimal point and whole numbers from 10 up.
+    Smaller ones are counts a reader can check against the rows, and asking
+    for each of them again would cost more than it catches.
     """
-    given = set()
+    given = {Decimal(part) for part in NUMBER.findall(AS_OF.isoformat())}
     for message in messages:
-        # A check message quotes the amounts it rejects. They ground nothing.
+        # A check message quotes the figures it rejects. They ground nothing.
         from_outside = message["role"] in ("tool", "user")
         if from_outside and not message["content"].startswith(CHECK):
             for number in NUMBER.findall(message["content"].replace(",", "")):
-                given.add(Decimal(number).quantize(CENT, ROUND_HALF_UP))
-    amounts = {amount.replace(",", "") for amount in AMOUNT.findall(answer)}
-    return sorted(amount for amount in amounts if Decimal(amount) not in given)
+                given.add(Decimal(number))
+    missing = set()
+    for match in FIGURE.finditer(answer):
+        figure = match[0].replace(",", "")
+        _, _, decimals = figure.partition(".")
+        if not decimals and (int(figure) < 10 or answer[match.end() :][:1] == "%"):
+            continue
+        step = Decimal(1).scaleb(-len(decimals))
+        value = Decimal(figure)
+        if not any(number.quantize(step, ROUND_HALF_UP) == value for number in given):
+            missing.add(figure)
+    return sorted(missing)
 
 
 # Arguments that carry an id, and what the id names.
@@ -269,12 +285,6 @@ class Agent:
             # What the model reasoned, for the reader of the trace only. It is
             # not sent back to the model.
             result["reasoning"] = reply["thinking"][:REASONING_KEPT]
-        # An answer is checked before it is used: its amounts must be ones the
-        # tools returned.
-        ungrounded = [] if calls else ungrounded_amounts(content, state["messages"])
-        if ungrounded:
-            result["ungrounded_amounts"] = ungrounded
-        self._record(state, number, "model", result=result)
         changes = {
             "messages": [
                 {
@@ -287,9 +297,14 @@ class Agent:
             "model_calls": state["model_calls"] + 1,
         }
         if calls:
+            self._record(state, number, "model", result=result)
             return changes
 
+        # An answer is checked before it is used.
         problem = None
+        ungrounded = ungrounded_numbers(content, state["messages"])
+        if ungrounded:
+            result["ungrounded_numbers"] = ungrounded
         if not content.strip():
             problem = "Your reply was empty. Call a tool, or answer the question."
             # The same context would give the same empty reply again.
@@ -308,14 +323,16 @@ class Agent:
             )
         elif ungrounded:
             problem = (
-                f"These amounts are in no tool result: {', '.join(ungrounded)}. "
-                "Copy amounts exactly as the tools returned them. If you need a "
-                "sum or a difference, get it with run_sql. Then give your answer "
-                "again."
+                f"These numbers are in no tool result: {', '.join(ungrounded)}. "
+                "Do not calculate yourself. Copy numbers exactly as the tools "
+                "returned them, and get a sum, an average, a difference or a "
+                "number of days with run_sql. Then give your answer again."
             )
         # .get: a run paused before this key existed can still be resumed.
         corrections = state.get("corrections", 0)
         if problem and corrections < MAX_CORRECTIONS:
+            # The trace shows that this reply went back, and why.
+            result["sent_back"] = problem
             changes["messages"].append(
                 {"role": "user", "content": f"{CHECK} {problem}"}
             )
@@ -325,8 +342,9 @@ class Agent:
             changes["status"] = "failed"
         else:
             # The answer stands. One that could not be put right keeps the
-            # flagged amounts in its step for the reader.
+            # flagged numbers in its step for the reader.
             changes |= {"status": "completed", "answer": content}
+        self._record(state, number, "model", result=result)
         return changes
 
     def _after_model(self, state: State) -> str:

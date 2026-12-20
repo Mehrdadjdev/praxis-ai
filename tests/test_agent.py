@@ -3,7 +3,7 @@ import json
 import pytest
 from sqlalchemy import text
 
-from praxis_ai.agent import guessed_id, ungrounded_amounts
+from praxis_ai.agent import guessed_id, ungrounded_numbers
 from praxis_ai.approvals import Decision
 from tests.conftest import tool_call
 
@@ -196,19 +196,32 @@ def test_a_step_records_the_arguments_the_tool_ran_with(make_agent):
         ("The balance due is 34006.80 on invoice 30, due 2026-10-24.", []),
         ("The balance due is $34,068.80.", ["34068.80"]),
         ("The average is 1234.57 and the total 99.00.", ["99.00"]),
-        ("There are 4 overdue invoices, 2.5 times last month.", []),
+        ("There are 4 overdue invoices, 2.5 times last month.", ["2.5"]),
         ("You asked about 250.00, which is not billed anywhere.", []),
+        # Worked out in the model's head: 594 / 20.
+        ("Total: 594 days over 20 invoices, so 29.7 days.", ["20", "29.7", "594"]),
+        # A result rounded to fewer decimals is the same figure.
+        ("The average is 1234.6, or 1,235 rounded.", []),
+        ("That is 48.7% of invoices, due 2026-10-24, on INV-06-0027.", ["48.7"]),
+        ("As of 1 December 2026, 100% of 4 invoices matched on 24 October.", []),
+        # 31 is in no result: the days were counted in the model's head.
+        ("From 26 September to 27 October is 31 days.", ["26", "27", "31"]),
+        ("Vendors with 30-day terms: 2.", []),
     ],
 )
-def test_amounts_in_an_answer_must_come_from_a_tool_result(answer, expected):
+def test_figures_in_an_answer_must_come_from_a_tool_result(answer, expected):
     messages = [
         {"role": "system", "content": "Amounts such as 99.00 here do not count."},
-        {"role": "user", "content": "Is 250.00 billed anywhere? What is the balance?"},
+        {"role": "user", "content": "Is 250.00 billed on invoice 30? And the balance?"},
         {"role": "assistant", "content": "I think 99.00."},
-        {"role": "tool", "content": '{"balance_due": "34006.80", "avg": "1234.5678"}'},
+        {
+            "role": "tool",
+            "content": '{"balance_due": "34006.80", "avg": "1234.5678", '
+            '"due_date": "2026-10-24"}',
+        },
     ]
 
-    assert ungrounded_amounts(answer, messages) == expected
+    assert ungrounded_numbers(answer, messages) == expected
 
 
 def test_a_miscopied_amount_is_sent_back_once_and_then_flagged(make_agent):
@@ -224,8 +237,8 @@ def test_a_miscopied_amount_is_sent_back_once_and_then_flagged(make_agent):
     assert run["status"] == "completed"
     assert run["answer"] == "The balance due on invoice 30 is $34,006.80."
     wrong, right = run["steps"][2], run["steps"][3]
-    assert wrong["result"]["ungrounded_amounts"] == ["34068.80"]
-    assert "ungrounded_amounts" not in right["result"]
+    assert wrong["result"]["ungrounded_numbers"] == ["34068.80"]
+    assert "ungrounded_numbers" not in right["result"]
     assert "34068.80" in agent.model.calls[-1]["messages"][-1]["content"]
 
     stubborn = make_agent(
@@ -242,7 +255,7 @@ def test_a_miscopied_amount_is_sent_back_once_and_then_flagged(make_agent):
     # not be checked.
     assert run["status"] == "completed"
     assert run["answer"] == "The balance is 999.99."
-    assert run["steps"][-1]["result"]["ungrounded_amounts"] == ["999.99"]
+    assert run["steps"][-1]["result"]["ungrounded_numbers"] == ["999.99"]
 
 
 def test_a_wrong_amount_repeated_after_a_check_is_still_flagged(make_agent):
@@ -258,7 +271,7 @@ def test_a_wrong_amount_repeated_after_a_check_is_still_flagged(make_agent):
     run = agent.start("What is the balance due on invoice 30?")
 
     flagged = [
-        step["result"].get("ungrounded_amounts")
+        step["result"].get("ungrounded_numbers")
         for step in run["steps"]
         if step["kind"] == "model"
     ]
@@ -275,15 +288,15 @@ def test_a_run_out_of_budget_keeps_an_answer_that_was_sent_back(make_agent):
 
     assert run["status"] == "budget_exhausted"
     assert run["answer"] == "The balance is 777.77."
-    assert run["steps"][2]["result"]["ungrounded_amounts"] == ["777.77"]
+    assert run["steps"][2]["result"]["ungrounded_numbers"] == ["777.77"]
 
 
 def test_an_empty_reply_is_not_an_answer(make_agent):
-    agent = make_agent(["", "There are 39 invoices in total."])
+    agent = make_agent(["", "I would need a tool to count them."])
     run = agent.start("How many invoices are there?")
 
     assert run["status"] == "completed"
-    assert run["answer"] == "There are 39 invoices in total."
+    assert run["answer"] == "I would need a tool to count them."
     assert "reply was empty" in agent.model.calls[-1]["messages"][-1]["content"]
     # The second reply is asked for with sampling, or it would be empty again.
     assert [call["vary"] for call in agent.model.calls] == [0, 1]

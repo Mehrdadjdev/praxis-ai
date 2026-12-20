@@ -53,11 +53,13 @@ def _trace(run: dict) -> str:
             # What a reviewer should know about this reply: amounts no tool
             # returned, and the model's reasoning, folded away until asked for.
             notes = []
-            if flagged := step["result"].get("ungrounded_amounts"):
+            if flagged := step["result"].get("ungrounded_numbers"):
                 notes.append(
-                    "<strong>Amounts in no tool result:</strong> "
+                    "<strong>Numbers in no tool result:</strong> "
                     f"{escape(', '.join(flagged))}"
                 )
+            if reason := step["result"].get("sent_back"):
+                notes.append(f"<strong>Sent back:</strong> {escape(reason)}")
             if reasoning := step["result"].get("reasoning"):
                 notes.append(
                     "<details><summary>Reasoning</summary>"

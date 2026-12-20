@@ -196,8 +196,46 @@ def _unknown_status(statement: exp.Expression) -> str | None:
     return None
 
 
+def _unknown_vendor(connection: Connection, query: str) -> str | None:
+    """Why a filter on the vendor name can match nothing, if it cannot.
+
+    "How much do we owe Juniper?" becomes name = 'Juniper', which finds no
+    rows, and no rows reads like "we owe nothing". The model is told the full
+    name instead.
+    """
+    statement = sqlglot.parse_one(query, read="postgres")
+    for node in statement.find_all(exp.EQ, exp.In):
+        sides = [node.this, *node.expressions, node.args.get("expression")]
+        if not any(
+            isinstance(s, exp.Column) and s.name.lower() == "name" for s in sides
+        ):
+            continue
+        for side in sides:
+            if not (isinstance(side, exp.Literal) and side.is_string):
+                continue
+            close = connection.scalars(
+                text(
+                    "SELECT name FROM vendors WHERE name = :name "
+                    "OR name ILIKE '%' || :name || '%' ORDER BY name = :name DESC, name"
+                ),
+                {"name": side.this},
+            ).all()
+            if side.this in close:
+                continue
+            if not close:
+                return f"There is no vendor named '{side.this}'."
+            names = ", ".join(f"'{name}'" for name in close)
+            return (
+                f"There is no vendor named exactly '{side.this}'. Vendors with that "
+                f"in their name: {names}. Use the full name."
+            )
+    return None
+
+
 def run_sql(connection: Connection, arguments: RunSql) -> dict:
     query = guard_select(arguments.query)
+    if (unknown := _unknown_vendor(connection, query)) is not None:
+        raise ToolError(unknown)
     notes = []
     for _ in range(MAX_REPAIRS):
         try:
@@ -370,8 +408,17 @@ def get_invoice(connection: Connection, arguments: InvoiceId) -> dict:
         ),
         {"id": arguments.invoice_id},
     )
+    payments = connection.execute(
+        text(
+            "SELECT paid_on, amount FROM payments WHERE invoice_id = :id "
+            "ORDER BY paid_on, id"
+        ),
+        {"id": arguments.invoice_id},
+    )
     invoice["balance_due"] = invoice["total"] - invoice["paid"]
     invoice["lines"] = [dict(row._mapping) for row in lines]
+    # With their dates, so that "when was it paid" needs no guess.
+    invoice["payments"] = [dict(row._mapping) for row in payments]
     return plain(invoice)
 
 

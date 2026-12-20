@@ -299,6 +299,26 @@ def test_hold_and_vendor_drafts_validate_their_arguments(toolbox):
         assert "error" in toolbox.call(name, arguments), (name, arguments)
 
 
+def test_a_vendor_name_that_matches_nothing_is_answered_with_the_full_name(toolbox):
+    owed = "SELECT sum(i.total) FROM invoices i JOIN vendors v ON v.id = i.vendor_id "
+
+    partial = toolbox.call("run_sql", {"query": owed + "WHERE v.name = 'Juniper'"})
+    assert "'Juniper Facilities'" in partial["error"]
+    missing = toolbox.call("run_sql", {"query": owed + "WHERE v.name = 'Zephyr'"})
+    assert missing["error"] == "There is no vendor named 'Zephyr'."
+    case = toolbox.call(
+        "run_sql", {"query": owed + "WHERE v.name = 'juniper facilities'"}
+    )
+    assert "'Juniper Facilities'" in case["error"]
+    full = toolbox.call(
+        "run_sql", {"query": owed + "WHERE v.name IN ('Juniper Facilities')"}
+    )
+    assert full["rows"] == [["33049.66"]]
+    # A pattern is the model's own way of asking for a partial name.
+    like = toolbox.call("run_sql", {"query": owed + "WHERE v.name ILIKE '%juniper%'"})
+    assert like["rows"] == [["33049.66"]]
+
+
 def test_ids_are_advertised_as_text_first_and_schemas_carry_no_titles(toolbox):
     specs = {spec["function"]["name"]: spec["function"] for spec in toolbox.specs()}
 
