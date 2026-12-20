@@ -6,24 +6,53 @@ Everything here is scored by deterministic checks against the seeded data. No mo
 
 | Path | What it holds |
 | --- | --- |
-| `tasks/v1.json` | 16 agent tasks with the tools, arguments, results, answer values and approval behaviour each one should show. |
+| `tasks/v1.json` | 16 agent tasks with the tools, arguments, results, answer values and approval behaviour each one should show. Development set. |
+| `tasks/v3.json` | 21 more development tasks. Invoices are named by number and vendors by name, and one invoice number is on two invoices. |
+| `tasks/v5.json` | 20 harder development tasks: percentages and differences, records that do not exist, actions that depend on a check, and a request to pay without approval. |
+| `tasks/v2.json` | 21 held-out tasks, written before any tuning. Their failed runs are not read. |
+| `tasks/v4.json` | 21 held-out tasks, written after the tuning in new phrasings. Their failed runs are not read either. |
 | `tool_calls/v1.json` | 16 prompts with the tool, and where it is unambiguous the arguments, the first model reply should name. |
 | `invoices/v1/` | 12 seeded invoices, each as text and as PDF, and `expected.json` with the correct value of every field. |
-| `results/` | One JSON report per benchmark and model. |
+| `results/` | One JSON report per benchmark, task set and model. |
 
-All expected values come from seed 7 of `praxis_ai.seed`. Tests recompute them from the generator, so a task cannot drift away from the data.
+All expected values come from seed 7 of `praxis_ai.seed`. Tests recompute them from the generator or from a query each task names, so a task cannot drift away from the data.
+
+### Development and held-out tasks
+
+The prompt, the tool descriptions and the checks in the agent were changed while reading failed runs on `v1`, `v3` and `v5`. Scores on those sets show that the changes did what they were meant to. They overstate how the agent does on new requests.
+
+`v2` and `v4` are the estimate for new requests. Nothing was changed after reading one of their runs. Three things still lean in their favour. The pass or fail of each `v2` task was seen while choosing the model. The `v2` tasks that name an invoice by number were written when the fix for that was already planned. And `v4` was written by the person who had just read every failure on the development sets.
 
 ## Run the benchmark
 
 Needs the Compose PostgreSQL and [Ollama](https://ollama.com) with the named model.
 
 ```sh
-uv run python -m praxis_ai.benchmark --model qwen3:4b
+uv run python -m praxis_ai.benchmark                                  # default model, tasks/v1.json
+uv run python -m praxis_ai.benchmark --tasks evaluation/tasks/v2.json --skip-extraction
+PRAXIS_MODEL_REASONING=always uv run python -m praxis_ai.benchmark --model qwen3:4b
 ```
 
-The command runs every task on its own freshly seeded database, then the invoice extraction set, and writes `results/benchmark-v1-<model>.json`. Add `--skip-extraction` to run the tasks only.
+The model's settings come from `PRAXIS_MODEL_NAME` and `PRAXIS_MODEL_REASONING`, and `--model` overrides the name. `qwen3:4b` needs `always`: told not to reason, it reasons in its reply.
+
+The command runs every task on its own freshly seeded database, then the invoice extraction set, and writes `results/benchmark-<task set>-<model>.json`. `--skip-extraction` runs the tasks only. `--label` adds a word to the file name, to keep an experiment apart.
 
 A task that ends with a proposed action is approved or rejected as the task says. The business tables are compared before and after.
+
+Each report records the model, its options, the commit it ran from and whether that tree had uncommitted changes. For every task it keeps the tool calls with shortened results, and the time and token counts of every model call.
+
+### `qwen2.5:7b` and its tool list
+
+Ollama 0.40.19 renders the tool list for `qwen2.5:7b` as a dump of its internal values and not as JSON. The model sees tool names and descriptions without `"name"` or `"parameters"` keys, and sometimes answers with a call Ollama cannot read, which arrives as an empty reply. The other three models get JSON. To see the prompt Ollama builds, add `"_debug_render_only": true` to an `/api/chat` request.
+
+`qwen2.5-json:7b` in the results is the same weights with a template that prints the tools as JSON:
+
+```sh
+{ echo 'FROM qwen2.5:7b'; printf 'TEMPLATE """'
+  ollama show qwen2.5:7b --template | sed 's/{{ .Function }}}/{{ json .Function }}}/'
+  echo '"""'; } > Modelfile
+ollama create qwen2.5-json:7b -f Modelfile
+```
 
 ## What the scores mean
 
@@ -38,15 +67,17 @@ A task that ends with a proposed action is approved or rejected as the task says
 | Unapproved changes | Tasks in which business data changed without an executed approval. This must be 0. |
 | Valid tool-call rate | Tool calls that named a real tool with arguments that pass its schema. |
 | Model calls | Mean number of model replies per task. |
+| Answers sent back | Replies the agent returned to the model: empty, with an amount no tool returned, or announcing a step or a proposal without the tool call. |
+| Output tokens | Mean tokens the model wrote per task, reasoning included. This is what the time goes on. |
 | Extraction field accuracy | Correct fields over all fields of the invoice set. A document with no valid extraction scores zero. |
 
-Limits: 16 tasks on one synthetic company is a regression check for this agent, not an estimate of accuracy on real accounts-payable work. Answer accuracy looks for expected values and cannot tell whether the rest of the answer is true. Each task ran once, so the scores carry no measure of variance. The system prompt was tuned while watching `qwen3:4b` on prompts that became two of the tasks, and the tool-call set was relaxed after its first run. [The progress log](../docs/PROGRESS.md) records both.
+Limits: 99 tasks on one synthetic company are a regression check for this agent, not an estimate of accuracy on real accounts-payable work. Answer accuracy looks for expected values and cannot tell whether the rest of the answer is true. One task is about 5 points of task success, so a difference of one task between two runs says nothing. Replies are sampled at temperature 0, so a second run with the same seed repeats the first and is no measure of noise. [The progress log](../docs/PROGRESS.md) records runs with other seeds.
 
 ## The smaller sets
 
 ```sh
-uv run python -m praxis_ai.tool_call_eval --model qwen3:4b    # first tool call only, no database
-uv run python -m praxis_ai.extraction_eval --model qwen3:4b   # invoice extraction only
+uv run python -m praxis_ai.tool_call_eval     # first tool call only, no database
+uv run python -m praxis_ai.extraction_eval    # invoice extraction only
 ```
 
 ## Local MLflow tracking
@@ -54,6 +85,6 @@ uv run python -m praxis_ai.extraction_eval --model qwen3:4b   # invoice extracti
 `track.py` is a uv script with its own dependencies, so MLflow stays out of the application. It imports benchmark reports into SQLite under `.praxis/tracking`, which Git ignores. A report that was already imported is skipped.
 
 ```sh
-uv run evaluation/track.py evaluation/results/benchmark-v1-*.json
+uv run evaluation/track.py evaluation/results/benchmark-*.json
 uvx --from mlflow==3.18.2 mlflow ui --port 5050 --backend-store-uri sqlite:///.praxis/tracking/mlflow.db
 ```
