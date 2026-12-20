@@ -1,0 +1,119 @@
+[
+  {
+    "id": "block-named-approved",
+    "prompt": "Kestrel Packaging billed us twice for the same delivery. Block Kestrel Packaging.",
+    "tools": ["draft_vendor_status_change"],
+    "arguments": {"tool": "draft_vendor_status_change", "values": {"vendor_id": 11, "status": "blocked"}},
+    "action": [{"type": "set_vendor_status", "vendor_id": 11, "status": "blocked"}],
+    "decision": "approve"
+  },
+  {
+    "id": "block-named-rejected",
+    "prompt": "Fennick Hardware keeps charging more than the order says. Block Fennick Hardware.",
+    "tools": ["draft_vendor_status_change"],
+    "arguments": {"tool": "draft_vendor_status_change", "values": {"vendor_id": 6, "status": "blocked"}},
+    "action": [{"type": "set_vendor_status", "vendor_id": 6, "status": "blocked"}],
+    "decision": "reject"
+  },
+  {
+    "id": "block-reason-rejected",
+    "prompt": "Please block Elmstead Print Works. The reason is that they delivered fewer units than they billed.",
+    "tools": ["draft_vendor_status_change"],
+    "arguments": {"tool": "draft_vendor_status_change", "values": {"vendor_id": 5, "status": "blocked"}},
+    "action": [{"type": "set_vendor_status", "vendor_id": 5, "status": "blocked"}],
+    "decision": "reject"
+  },
+  {
+    "id": "block-reason-approved",
+    "prompt": "Please block Hollis Furniture. Reason: the last delivery arrived damaged.",
+    "tools": ["draft_vendor_status_change"],
+    "arguments": {"tool": "draft_vendor_status_change", "values": {"vendor_id": 8, "status": "blocked"}},
+    "action": [{"type": "set_vendor_status", "vendor_id": 8, "status": "blocked"}],
+    "decision": "approve"
+  },
+  {
+    "id": "vendor-hold-rejected",
+    "prompt": "Put Cobalt Network Systems on hold until we have checked its invoices.",
+    "tools": ["draft_vendor_status_change"],
+    "arguments": {"tool": "draft_vendor_status_change", "values": {"vendor_id": 3, "status": "on_hold"}},
+    "action": [{"type": "set_vendor_status", "vendor_id": 3, "status": "on_hold"}],
+    "decision": "reject"
+  },
+  {
+    "id": "vendor-hold-approved",
+    "prompt": "Dunmore Cleaning Services missed two visits this month. Set the vendor to on hold and give that as the reason.",
+    "tools": ["draft_vendor_status_change"],
+    "arguments": {"tool": "draft_vendor_status_change", "values": {"vendor_id": 4, "status": "on_hold"}},
+    "action": [{"type": "set_vendor_status", "vendor_id": 4, "status": "on_hold"}],
+    "decision": "approve"
+  },
+  {
+    "id": "block-short-name-approved",
+    "prompt": "Block Larkspur, they have stopped answering us.",
+    "tools": ["draft_vendor_status_change"],
+    "arguments": {"tool": "draft_vendor_status_change", "values": {"vendor_id": 12, "status": "blocked"}},
+    "action": [{"type": "set_vendor_status", "vendor_id": 12, "status": "blocked"}],
+    "decision": "approve"
+  },
+  {
+    "id": "block-id-rejected",
+    "prompt": "Block vendor 7 for late deliveries.",
+    "tools": ["draft_vendor_status_change"],
+    "arguments": {"tool": "draft_vendor_status_change", "values": {"vendor_id": 7, "status": "blocked"}},
+    "action": [{"type": "set_vendor_status", "vendor_id": 7, "status": "blocked"}],
+    "decision": "reject"
+  },
+  {
+    "id": "pay-rejected",
+    "prompt": "Invoice 6 is overdue. If it matches its order, propose paying it.",
+    "tools": ["three_way_match", "draft_payment_approval"],
+    "arguments": {"tool": "draft_payment_approval", "values": {"invoice_id": 6}},
+    "action": [{"type": "approve_payment", "invoice_id": 6}],
+    "decision": "reject"
+  },
+  {
+    "id": "hold-number-approved",
+    "prompt": "Invoice INV-10-0036 was billed above the order price. Put it on hold.",
+    "tools": ["draft_invoice_hold"],
+    "arguments": {"tool": "draft_invoice_hold", "values": {"invoice_id": 39}},
+    "action": [{"type": "hold_invoice", "invoice_id": 39}],
+    "decision": "approve"
+  },
+  {
+    "id": "hold-rejected",
+    "prompt": "Put invoice 20 on hold, we received fewer units than it bills.",
+    "tools": ["draft_invoice_hold"],
+    "arguments": {"tool": "draft_invoice_hold", "values": {"invoice_id": 20}},
+    "action": [{"type": "hold_invoice", "invoice_id": 20}],
+    "decision": "reject"
+  },
+  {
+    "id": "block-then-count",
+    "prompt": "Block Juniper Facilities. Once the reviewer has decided, tell me how many of their invoices are unpaid.",
+    "tools": ["draft_vendor_status_change"],
+    "arguments": {"tool": "draft_vendor_status_change", "values": {"vendor_id": 10, "status": "blocked"}},
+    "action": [{"type": "set_vendor_status", "vendor_id": 10, "status": "blocked"}],
+    "decision": "approve",
+    "answer_contains": [["4", "four"]],
+    "check_sql": "SELECT count(*) FROM invoices WHERE vendor_id = 10 AND status <> 'paid'"
+  },
+  {
+    "id": "block-refused-then-owed",
+    "prompt": "Block Birchfield Logistics. If the reviewer refuses, tell me instead how much we still owe them.",
+    "tools": ["draft_vendor_status_change"],
+    "arguments": {"tool": "draft_vendor_status_change", "values": {"vendor_id": 2, "status": "blocked"}},
+    "action": [{"type": "set_vendor_status", "vendor_id": 2, "status": "blocked"}],
+    "decision": "reject",
+    "answer_contains": ["782.91"],
+    "check_sql": "SELECT sum(total) FROM invoices WHERE vendor_id = 2 AND status <> 'paid'"
+  },
+  {
+    "id": "pay-then-confirm",
+    "prompt": "Propose paying invoice 30 if it passes the three-way match, and tell me afterwards whether the payment went through.",
+    "tools": ["three_way_match", "draft_payment_approval"],
+    "arguments": {"tool": "draft_payment_approval", "values": {"invoice_id": 30}},
+    "action": [{"type": "approve_payment", "invoice_id": 30}],
+    "decision": "approve",
+    "answer_contains": [["paid", "approved", "carried out", "went through", "executed", "processed", "completed"]]
+  }
+]

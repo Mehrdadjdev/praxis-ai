@@ -15,6 +15,7 @@ HELD_OUT = json.loads(TASKS.with_name("v2.json").read_text())
 SECOND = json.loads(TASKS.with_name("v3.json").read_text())
 FRESH = json.loads(TASKS.with_name("v4.json").read_text())
 HARD = json.loads(TASKS.with_name("v5.json").read_text())
+DECIDED = json.loads(TASKS.with_name("v6.json").read_text())
 
 
 @pytest.mark.parametrize(
@@ -410,3 +411,34 @@ def test_hard_set_agrees_with_the_seeded_data(seeded, engines):
     assert "already paid" in toolbox.call("draft_invoice_hold", hold)["error"]
     matches = {i: toolbox.call("three_way_match", {"invoice_id": i}) for i in (1, 4)}
     assert matches[1]["matched"] and not matches[4]["matched"]
+
+
+def test_decision_set_proposes_one_action_per_task(seeded, engines):
+    toolbox = Toolbox(engines["readonly"])
+    vendors = {row["id"]: row["name"] for row in DATASET.vendors}
+    tasks = {task["id"]: task for task in DECIDED}
+    others = TASK_LIST + HELD_OUT + SECOND + FRESH + HARD
+
+    assert len(tasks) == len(DECIDED) == 14
+    assert not set(tasks) & {task["id"] for task in others}
+    assert not {task["prompt"] for task in DECIDED} & {t["prompt"] for t in others}
+    decisions = Counter(task["decision"] for task in DECIDED)
+    assert decisions == {"approve": 7, "reject": 7}
+    for task in DECIDED:
+        # The expected call drafts exactly the action the task expects.
+        (action,) = task["action"]
+        tool, values = task["arguments"]["tool"], task["arguments"]["values"]
+        if tool != "draft_payment_approval":
+            values = values | {"reason": "Check"}
+        draft = toolbox.call(tool, values)["draft"]
+        assert action.items() <= draft.items(), task["id"]
+        if "vendor_id" in action:
+            name = vendors[action["vendor_id"]]
+            named = name in task["prompt"] or name.split()[0] in task["prompt"]
+            assert named or f"vendor {action['vendor_id']}" in task["prompt"]
+        if "check_sql" in task:
+            rows = json.dumps(toolbox.call("run_sql", {"query": task["check_sql"]}))
+            values = [
+                e if isinstance(e, str) else e[0] for e in task["answer_contains"]
+            ]
+            assert all_present(values, rows), task["id"]
