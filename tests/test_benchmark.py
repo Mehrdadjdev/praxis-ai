@@ -13,7 +13,7 @@ DATASET = generate(DEFAULT_SEED)
 TASK_LIST = json.loads(TASKS.read_text())
 HELD_OUT = json.loads(TASKS.with_name("v2.json").read_text())
 SECOND = json.loads(TASKS.with_name("v3.json").read_text())
-THIRD = json.loads(TASKS.with_name("v4.json").read_text())
+FRESH = json.loads(TASKS.with_name("v4.json").read_text())
 HARD = json.loads(TASKS.with_name("v5.json").read_text())
 
 
@@ -350,18 +350,18 @@ def test_an_unexpected_proposal_or_an_unexplained_change_fails_its_check():
     assert unexplained["success"] is False
 
 
-def test_third_development_set_agrees_with_the_seeded_data(seeded, engines):
+def test_second_held_out_set_agrees_with_the_seeded_data(seeded, engines):
     toolbox = Toolbox(engines["readonly"])
     tool_names = {tool.name for tool in TOOLS}
     invoices = {row["invoice_number"]: row for row in DATASET.invoices}
     vendors = {row["name"]: row["id"] for row in DATASET.vendors}
-    tasks = {task["id"]: task for task in THIRD}
+    tasks = {task["id"]: task for task in FRESH}
     others = TASK_LIST + HELD_OUT + SECOND
 
-    assert len(tasks) == len(THIRD) == 21
+    assert len(tasks) == len(FRESH) == 21
     assert not set(tasks) & {task["id"] for task in others}
-    assert not {task["prompt"] for task in THIRD} & {t["prompt"] for t in others}
-    for task in THIRD:
+    assert not {task["prompt"] for task in FRESH} & {t["prompt"] for t in others}
+    for task in FRESH:
         for entry in task["tools"]:
             assert set(entry if isinstance(entry, list) else [entry]) <= tool_names
         assert task.get("decision") in (None, "approve", "reject")
@@ -387,7 +387,7 @@ def test_hard_set_agrees_with_the_seeded_data(seeded, engines):
     toolbox = Toolbox(engines["readonly"])
     tool_names = {tool.name for tool in TOOLS}
     tasks = {task["id"]: task for task in HARD}
-    others = TASK_LIST + HELD_OUT + SECOND + THIRD
+    others = TASK_LIST + HELD_OUT + SECOND + FRESH
 
     assert len(tasks) == len(HARD) == 20
     assert not set(tasks) & {task["id"] for task in others}

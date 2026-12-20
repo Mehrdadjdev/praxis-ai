@@ -4,7 +4,7 @@
 # ///
 """Import benchmark reports into a local MLflow store in SQLite.
 
-    uv run evaluation/track.py evaluation/results/benchmark-v1-*.json
+    uv run evaluation/track.py evaluation/results/benchmark-*.json
 
 This is a uv script with its own dependencies, so MLflow stays out of the
 application. It needs no tracking server. A report that was already imported
@@ -29,6 +29,7 @@ def aggregate(report: dict) -> tuple[dict, dict]:
         "dataset": report["dataset"],
         "seed": report["seed"],
         "model": report["model"],
+        "commit": report.get("code", {}).get("commit", ""),
         **{f"option_{name}": value for name, value in report["options"].items()},
     }
     metrics = {
