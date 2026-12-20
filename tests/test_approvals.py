@@ -107,6 +107,10 @@ def test_a_rejected_action_never_runs(make_agent, engines):
 
     assert done["status"] == "completed"
     assert business_rows(engines) == before
+    # The model is told to report and stop, not to try something else.
+    told = agent.model.calls[0]["messages"][-1]["content"]
+    assert "rejected the action" in told and "no other action" in told
+    assert "tell the user the outcome" in told
     (record,) = audit(engines)
     assert (record.decision, record.outcome) == ("rejected", "not_executed")
     assert record.detail == "Wait for the credit note"

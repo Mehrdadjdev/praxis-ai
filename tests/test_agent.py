@@ -3,7 +3,7 @@ import json
 import pytest
 from sqlalchemy import text
 
-from praxis_ai.agent import guessed_id, ungrounded_numbers
+from praxis_ai.agent import announces_a_step, guessed_id, ungrounded_numbers
 from praxis_ai.approvals import Decision
 from tests.conftest import tool_call
 
@@ -552,7 +552,7 @@ def test_a_repeated_failing_call_is_answered_by_asking_for_a_different_reply(
     assert [call["vary"] for call in agent.model.calls] == [0, 0, 1, 0]
 
 
-def test_a_reply_that_only_announces_a_step_is_sent_back(make_agent):
+def test_a_reply_that_onlyannounces_a_step_is_sent_back(make_agent):
     agent = make_agent(
         [
             "This invoice is not from Fennick Hardware. Let me find their invoices.",
@@ -568,6 +568,23 @@ def test_a_reply_that_only_announces_a_step_is_sent_back(make_agent):
     # "I will not" announces nothing, so the last reply is the answer.
     assert run["status"] == "completed"
     assert run["answer"].startswith("There are 39 invoices.")
+
+
+@pytest.mark.parametrize(
+    "reply, announces",
+    [
+        ("Vendor 6 is still active. Let me check its invoices.", True),
+        ("The total is not known yet. I'll run a query for it.", True),
+        (
+            "The hold was rejected. If you need anything else, please let me know.",
+            False,
+        ),
+        ("The block was rejected. I'll leave the vendor active and wait.", False),
+        ("The payment was rejected. I will not propose it again.", False),
+    ],
+)
+def test_only_a_step_that_needs_a_tool_counts_as_announced(reply, announces):
+    assert announces_a_step(reply) is announces
 
 
 def test_a_polite_opening_is_not_an_announced_step(make_agent):

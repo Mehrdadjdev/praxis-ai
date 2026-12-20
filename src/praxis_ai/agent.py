@@ -83,9 +83,12 @@ FIGURE = re.compile(r"(?<![\w.,-])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?![\w-]|[
 NUMBER = re.compile(r"\d+(?:\.\d+)?")
 # How a message that sends an answer back to the model starts.
 CHECK = "[Check]"
-# A reply that says what the model is about to do, and does not do it.
+# A reply that says what the model is about to do, and does not do it. "Let me
+# know" and "I'll wait for instructions" close an answer and announce nothing.
 PROMISE = re.compile(
-    r"\b(let me|i will(?! not)|i'll|i am going to|i'm going to|"
+    r"\b(let me(?! know)|"
+    r"(?:i will|i'll)(?! (?:not|leave|wait|await|stop|keep|be|remain|stand)\b)|"
+    r"i am going to|i'm going to|"
     r"(?:we|i|you) (?:would )?need to (?:run|check|find|look|query))\b",
     re.IGNORECASE,
 )
@@ -309,7 +312,7 @@ class Agent:
             problem = "Your reply was empty. Call a tool, or answer the question."
             # The same context would give the same empty reply again.
             changes["repeats"] = state.get("repeats", 0) + 1
-        elif _announces_a_step(content) and not state.get("stuck"):
+        elif announces_a_step(content) and not state.get("stuck"):
             problem = (
                 "You said what you would do next but called no tool. Do it now "
                 "with a tool call. If nothing is left to do, give your final "
@@ -468,13 +471,19 @@ class Agent:
         told = {
             "executed": "A reviewer approved the action and it has been carried out.",
             "not_executed": "A reviewer rejected the action. It was not carried out. "
-            "Do not propose it again.",
+            "Do not propose it again, and propose no other action in its place.",
             "failed": "A reviewer approved the action, but it could not be carried out.",
         }[outcome["outcome"]]
         detail = f" Detail: {outcome['detail']}" if outcome["detail"] else ""
+        # Without this a model goes on checking things nobody asked about.
+        then = (
+            " Now tell the user the outcome. If the task also asks a question "
+            "that is still open, answer it with a tool first. Otherwise call no "
+            "more tools."
+        )
         return {
             "messages": [
-                {"role": "user", "content": f"[Reviewer decision] {told}{detail}"}
+                {"role": "user", "content": f"[Reviewer decision] {told}{detail}{then}"}
             ],
             "step": number,
             "approval_id": None,
@@ -680,7 +689,7 @@ def _repeated(result: dict) -> str:
     return json.dumps(result | {"repeated": note})
 
 
-def _announces_a_step(content: str) -> bool:
+def announces_a_step(content: str) -> bool:
     """Whether a reply ends by saying what the model is about to do.
 
     Only the closing sentence counts. "I'll help with that. However, no tool

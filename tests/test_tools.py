@@ -113,6 +113,40 @@ def test_guard_refuses_a_status_compared_by_order():
     assert guard_select("SELECT id FROM invoices WHERE total < 5 AND status != 'paid'")
 
 
+def test_guard_refuses_a_total_added_up_once_per_line():
+    joined = (
+        "SELECT sum(i.total) FROM invoices i "
+        "JOIN invoice_lines il ON il.invoice_id = i.id WHERE i.status != 'paid'"
+    )
+    through_orders = (
+        "SELECT v.name, avg(i.total) FROM vendors v, purchase_orders po, "
+        "purchase_order_lines pol, invoices i WHERE po.vendor_id = v.id "
+        "AND pol.purchase_order_id = po.id AND i.purchase_order_id = po.id "
+        "GROUP BY v.name"
+    )
+    for query in (joined, through_orders):
+        with pytest.raises(ToolError, match="counted once per line"):
+            guard_select(query)
+
+    # Adding up the lines themselves is right, and so is a total without lines.
+    for query in (
+        (
+            "SELECT sum(il.quantity * il.unit_price) FROM invoices i "
+            "JOIN invoice_lines il ON il.invoice_id = i.id"
+        ),
+        "SELECT sum(total) FROM invoices WHERE status != 'paid'",
+        (
+            "SELECT i.id, i.total, count(il.id) FROM invoices i "
+            "JOIN invoice_lines il ON il.invoice_id = i.id GROUP BY i.id, i.total"
+        ),
+        (
+            "SELECT il.description, (SELECT sum(total) FROM invoices) "
+            "FROM invoice_lines il"
+        ),
+    ):
+        assert guard_select(query)
+
+
 def test_guard_accepts_every_real_status_and_other_text_filters():
     for query in (
         "SELECT id FROM invoices WHERE status IN ('received', 'approved', 'on_hold')",

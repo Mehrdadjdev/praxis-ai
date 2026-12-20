@@ -68,6 +68,10 @@ CLOCK_FUNCTIONS = {
 # PostgreSQL also reads the clock for these words cast to a date, and for age()
 # with one argument.
 CLOCK_TEXT = {"now", "today", "tomorrow", "yesterday"}
+# The tables with one row per line, and the amounts that belong to a whole
+# invoice or payment.
+LINE_TABLES = {"invoice_lines", "purchase_order_lines"}
+WHOLE_AMOUNTS = {"total", "amount"}
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 CUT_SHORT = re.compile(r"(=|<>|<|>|\bLIKE|\bIN)\s*$", re.IGNORECASE)
 STRAIGHT_QUOTES = str.maketrans("\u2018\u2019\u201c\u201d", "''\"\"")
@@ -147,7 +151,38 @@ def guard_select(query: str) -> str:
             "A status cannot be compared with < or >. Use = or !=, for example "
             "status != 'paid'."
         )
+    if _sums_a_total_once_per_line(statement):
+        # Such a sum is too high, and nothing in the result shows it.
+        raise ToolError(
+            "This query adds up an invoice total or a payment amount while "
+            "joining a line table, so each one is counted once per line and the "
+            "sum is too high. Add up total FROM invoices, or amount FROM "
+            "payments, without joining invoice_lines or purchase_order_lines."
+        )
     return statement.sql(dialect="postgres")
+
+
+def _sums_a_total_once_per_line(statement: exp.Expression) -> bool:
+    """Whether SUM or AVG runs over an amount of the invoice or the payment in
+    a SELECT that also joins their lines. The join repeats the invoice for
+    every line, so a total of 100 on three lines adds up to 300."""
+    for select in statement.find_all(exp.Select):
+        sources = [select.args.get("from_"), *(select.args.get("joins") or [])]
+        tables = {
+            source.this.name.lower()
+            for source in sources
+            if source is not None and isinstance(source.this, exp.Table)
+        }
+        if not tables & LINE_TABLES:
+            continue
+        for total in select.find_all(exp.Sum, exp.Avg):
+            # An aggregate inside a subquery belongs to that subquery.
+            if total.find_ancestor(exp.Select) is select and any(
+                column.name.lower() in WHOLE_AMOUNTS
+                for column in total.find_all(exp.Column)
+            ):
+                return True
+    return False
 
 
 def _reads_clock(function: exp.Func) -> bool:
@@ -526,7 +561,10 @@ class HoldDraft(Arguments):
 
 class VendorStatusDraft(Arguments):
     vendor_id: int = Field(description=VENDOR_ID, json_schema_extra=AS_TEXT)
-    status: Literal[VENDOR_STATUSES]
+    status: Literal[VENDOR_STATUSES] = Field(
+        description="The status the user asked for. blocked when asked to block "
+        "the vendor, on_hold when asked to pause it or put it on hold."
+    )
     reason: Reason
 
 
