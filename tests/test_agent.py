@@ -427,6 +427,18 @@ def test_an_id_must_come_from_the_task_or_a_tool_result(task, arguments, refused
     assert (guessed_id(arguments, messages) is not None) is refused
 
 
+def test_a_whole_float_is_checked_like_the_id_it_becomes_and_a_row_count_gives_no_id():
+    messages = [
+        {"role": "user", "content": "Hold INV-11-0002."},
+        {"role": "tool", "content": '{"rows": [["Kestrel"]], "row_count": 11}'},
+    ]
+
+    assert guessed_id({"invoice_id": 11.0}, messages) is not None
+    assert guessed_id({"invoice_id": 11}, messages) is not None
+    # Not a number at all: left to the lookup, which says what it is.
+    assert guessed_id({"invoice_id": "\u00b2"}, messages) is None
+
+
 def test_an_error_that_repeats_the_models_own_query_gives_no_ids():
     messages = [
         {"role": "user", "content": "Hold INV-11-0002."},

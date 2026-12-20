@@ -445,6 +445,15 @@ def test_a_query_about_today_runs_on_the_business_date_and_says_so(toolbox):
     assert "read as 2026-12-01" in overdue["note"]
     assert "due_date < CAST('2026-12-01' AS DATE)" in overdue["query_run"]
     assert "note" not in toolbox.call("run_sql", {"query": "SELECT 1"})
+    # Other ways PostgreSQL reads its clock are refused.
+    for query in (
+        "SELECT count(*) FROM invoices WHERE due_date < 'today'::date",
+        "SELECT DATE 'now'",
+        "SELECT age(due_date) FROM invoices",
+    ):
+        assert "server's clock" in toolbox.call("run_sql", {"query": query})["error"]
+    aged = "SELECT age(DATE '2026-12-01', due_date) FROM invoices WHERE id = 6"
+    assert "27 days" in str(toolbox.call("run_sql", {"query": aged})["rows"])
 
 
 def test_text_in_double_or_curly_quotes_is_read_as_text(toolbox):
@@ -465,6 +474,9 @@ def test_text_in_double_or_curly_quotes_is_read_as_text(toolbox):
     )
     assert curly["rows"] == [[19]]
 
+    # A misspelt column is not a value. Read as text it would count every row.
+    misspelt = toolbox.call("run_sql", {"query": 'SELECT count("totl") FROM invoices'})
+    assert "does not exist" in misspelt["error"]
     # A real column in double quotes is left alone.
     assert toolbox.call("run_sql", {"query": 'SELECT count("total") FROM invoices'})[
         "rows"

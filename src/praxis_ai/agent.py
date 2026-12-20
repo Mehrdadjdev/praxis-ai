@@ -120,6 +120,9 @@ INVOICE_NUMBER = re.compile(r"INV-\d{2}-\d{4}", re.IGNORECASE)
 
 
 NOT_GIVEN = "is in neither the task nor a tool result."
+WHOLE_NUMBER = re.compile(r"[0-9]+")
+# How many rows came back is a number in every query result and is no id.
+ROW_COUNT = re.compile(r'"row_count": \d+')
 
 
 def _gives_ids(message: dict) -> bool:
@@ -144,11 +147,14 @@ def guessed_id(arguments: dict, messages: list[dict]) -> str | None:
     about INV-11-0002 and calls a tool with invoice id 11 has made the id up
     from the number, and would act on another invoice.
     """
-    given = " ".join(m["content"] for m in messages if _gives_ids(m))
+    given = " ".join(ROW_COUNT.sub("", m["content"]) for m in messages if _gives_ids(m))
     asked = " ".join(m["content"] for m in messages if m["role"] == "user")
     for key, kind in ID_ARGUMENTS.items():
         value = arguments.get(key)
-        if isinstance(value, bool) or not str(value).strip().isdigit():
+        if isinstance(value, float) and value.is_integer():
+            # 11.0 is accepted as invoice 11 further on, so it is checked as 11.
+            value = int(value)
+        if isinstance(value, bool) or not WHOLE_NUMBER.fullmatch(str(value).strip()):
             continue
         # The id as a number of its own: not inside 34006.80, 2026-10-24 or INV-11.
         if re.search(rf"(?<![\w.-]){int(value)}(?![\w-]|\.\d)", given):
@@ -598,7 +604,7 @@ class Agent:
 
 ONE_TEXT_ARGUMENT = re.compile(
     r"""\{\s*"name"\s*:\s*"(?P<name>\w+)"\s*,\s*"(?:parameters|arguments)"\s*:\s*"""
-    r"""\{\s*"(?P<key>\w+)"\s*:\s*"(?P<value>.*)"\s*\}\s*\}""",
+    r"""\{\s*"(?P<key>\w+)"\s*:\s*"(?P<value>.*?)"\s*\}\s*\}""",
     re.DOTALL,
 )
 
@@ -647,8 +653,9 @@ def _announces_a_step(content: str) -> bool:
 
 def _has_drafted(messages: list[dict]) -> bool:
     """Whether a draft tool has returned a proposal in this run."""
+    # The key, not the word: "draft" can also be text in a query result.
     return any(
-        message["role"] == "tool" and '"draft"' in message["content"]
+        message["role"] == "tool" and "draft" in json.loads(message["content"])
         for message in messages
     )
 

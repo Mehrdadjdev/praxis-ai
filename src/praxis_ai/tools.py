@@ -65,6 +65,9 @@ CLOCK_FUNCTIONS = {
     "transaction_timestamp",
     "timeofday",
 }
+# PostgreSQL also reads the clock for these words cast to a date, and for age()
+# with one argument.
+CLOCK_TEXT = {"now", "today", "tomorrow", "yesterday"}
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 CUT_SHORT = re.compile(r"(=|<>|<|>|\bLIKE|\bIN)\s*$", re.IGNORECASE)
 STRAIGHT_QUOTES = str.maketrans("\u2018\u2019\u201c\u201d", "''\"\"")
@@ -117,8 +120,13 @@ def guard_select(query: str) -> str:
     if not isinstance(statement, exp.Query) or statement.find(*FORBIDDEN_NODES):
         raise ToolError("Only a single read-only SELECT statement is allowed.")
     statement = statement.transform(_business_date)
-    uses_clock = statement.find(*CLOCK_NODES) or any(
-        node.name.lower() in CLOCK_FUNCTIONS for node in statement.find_all(exp.Func)
+    uses_clock = (
+        statement.find(*CLOCK_NODES)
+        or any(_reads_clock(node) for node in statement.find_all(exp.Func))
+        or any(
+            node.is_string and node.name.strip().lower() in CLOCK_TEXT
+            for node in statement.find_all(exp.Literal)
+        )
     )
     if uses_clock:
         raise ToolError(
@@ -140,6 +148,13 @@ def guard_select(query: str) -> str:
             "status != 'paid'."
         )
     return statement.sql(dialect="postgres")
+
+
+def _reads_clock(function: exp.Func) -> bool:
+    name = function.name.lower() or function.sql_name().lower()
+    if name == "age":
+        return len(list(function.iter_expressions())) == 1
+    return name in CLOCK_FUNCTIONS
 
 
 def _business_date(node: exp.Expression) -> exp.Expression:
@@ -241,6 +256,20 @@ def _explain(query: str, error: DBAPIError) -> str:
     return message
 
 
+COMPARISONS = (
+    exp.EQ,
+    exp.NEQ,
+    exp.LT,
+    exp.LTE,
+    exp.GT,
+    exp.GTE,
+    exp.In,
+    exp.Like,
+    exp.ILike,
+    exp.Between,
+)
+
+
 def _repair(query: str, error: DBAPIError) -> tuple[str, str] | None:
     """A corrected query and a note, for two slips whose meaning is not in doubt.
 
@@ -270,12 +299,15 @@ def _repair(query: str, error: DBAPIError) -> tuple[str, str] | None:
             "names in the SELECT list."
         )
     else:
+        # Only where a value is compared. A misspelt "totl" in the SELECT list
+        # read as text would return rows that look like an answer.
         quoted = [
             column
             for column in statement.find_all(exp.Column)
             if column.this.quoted
             and not column.table
             and column.name.lower() not in COLUMN_NAMES | set(named)
+            and isinstance(column.parent, COMPARISONS)
         ]
         if not quoted:
             return None
