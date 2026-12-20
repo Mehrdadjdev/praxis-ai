@@ -8,13 +8,13 @@ The next action of the round below, carried out: one line of the agent's prompt 
 
 The default writes 139 output tokens per task where it wrote 163. That is one run of each commit over the same 129 tasks, from clean trees, set by set in turn. On the 87 development tasks it is 152 or 153 in each of three runs, against 179, 182 and 178.
 
-It completes fewer development tasks: 81, 82 and 80 of 87, against 84, 86 and 84. A control, the same line reworded without changing its meaning, completes 81 and 82. On the 63 tasks whose runs have never been read (`v2`, `v4` and `v8`) the new wording completes 62 and the old one 61 in the same batch. On `v8` it is 20 of 21 in both runs, as before. No run changed data without an executed approval.
+It completes fewer development tasks: 81, 82 and 80 of 87, against 84, 86 and 84. A control, the same line reworded without changing its meaning, completes 81 and 82. On the 63 tasks whose runs have never been read (`v2`, `v4` and `v8`) the new wording completes 62 and the old one 61 in the same batch. Two of the 63 have been development tasks in all but name since the round below, and the old wording's extra failure is one of them. On the 61 that are still held-out it is 60 against 60. On `v8` it is 20 of 21 in both runs, as before. No run changed data without an executed approval.
 
-Seconds per task were not measured on an idle machine. From about 21:27 another program was using the GPU, and the model wrote 12 tokens per second where it had written 24. In the paired batch the new wording took 11.7 seconds per task against 13.3. Half an hour earlier, on battery and before the slowdown, one run each on `v1` and `v5` took 7.0 seconds per task against 8.5.
+Seconds per task were not measured on an idle machine. From about 21:27 the model wrote 12 tokens per second where it had written 24. Another program was using the GPU. It was seen at 22:40, and that it was the cause from 21:27 on is inferred from the rate. In the paired batch the new wording took 11.7 seconds per task against 13.3. Before the slowdown, in the two runs on `v1` and `v5` that kept the replies, both on battery between 21:10 and 21:26, the model calls took 7.0 seconds per task against 8.5.
 
 ### Where the output tokens are
 
-The round below found that a task's time is almost all generation. The reports keep the tool calls and not the text a model writes beside them, so 36 tasks (`v1` and `v5`) were run once more at `2574aec` with every model reply kept:
+The round below found that a task's time is almost all generation. The reports keep the tool calls and not the text a model writes beside them, so 36 tasks (`v1` and `v5`) were run once more at `2574aec` with every model reply kept. The script for that run and its output are not in the repository.
 
 | Part of the output | Tokens per task | Share |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ It is now:
 
 > When you have what you need, answer without a tool call: one or two plain sentences, or the list that was asked for, and nothing else.
 
-The forecast, written down before the first run, was 15 to 20 tokens per task less. It came to 25 to 30 on the development sets, because the opening line before the first call went as well. On `v1` and `v5` the text beside tool calls fell from about 27 to about 8 tokens per task, and the opening lines from 12 to 1. Nothing in the new line asks for that. A line that did ask for it was tried in the first pass and raised the token count.
+The forecast, written down before the first run, was 15 to 20 tokens per task less. It came to 25 to 30 on the development sets, because the opening line before the first call went as well. On `v1` and `v5`, in a second run with the replies kept, the text beside tool calls fell from about 27 to about 8 tokens per task, and the opening lines from 12 to 1. Nothing in the new line asks for that. A line that did ask for it was tried in the first pass and raised the token count.
 
 The 20 longest answers of the old wording were compared with the new ones by hand. Lists are still lists, "with their vendors" still names the vendors, and "give both amounts" still gets both. What went is the recap and the explanation. "How much do we still owe Fennick Hardware for unpaid invoices?" was answered in 135 tokens with a list of the invoices and their days overdue, and is now "We still owe Fennick Hardware $38,372.80 for unpaid invoices." Answers over 60 tokens fell from 22 and 21 of 87 to 12 and 11.
 
@@ -66,7 +66,7 @@ What the control shows:
 - **So the development sets lean towards the wording they were tuned with.** The checks and guards were written while reading what this exact prompt produced, and the tasks that pass only by a narrow margin were kept passing by it. With a line of the same meaning in other words the agent completes 93% to 94% of the development tasks, not 97% to 99%. The held-out tasks had said the same all along: 60 of 63, or 95%.
 - **The new wording does as well as the control, at 15% fewer tokens.** By the rewritten rule it is kept. By the first rule it is not, and it also misses the first rule's token target by a little: the last reply is 19% to 24% shorter, not 25%.
 
-The development sets could not say more than that. So a second rule was written before the new wording ran on any task outside them: keep it if, in one batch, it completes at most two tasks fewer than the old wording on the 63 tasks whose runs have never been read, and if `v8` is not 18 of 21 or fewer in both of its runs. It completes 62 against 61.
+The development sets could not say more than that. So a second rule was written before the new wording ran on any task outside them: keep it if, in one batch, it completes at most two tasks fewer than the old wording on the 63 tasks whose runs have never been read, and if `v8` is not 18 of 21 or fewer in both of its runs. It completes 62 against 61. The task that separates them is `block-vendor-with-reason` in `v4`, one of the two tasks that `v6` was written from, which the old wording failed in this batch. On the 61 tasks that are still held-out both wordings complete 60.
 
 ### The two tasks the new wording fails
 
@@ -98,17 +98,17 @@ Over the 129 tasks the old wording took 13.3 seconds per task at 12.4 tokens per
 | `2574aec`, old wording, this batch | 20 of 21 | 162 |
 | `5f1b930`, new wording, two runs | 20 of 21, 20 of 21 | 149, 124 |
 
-The task that fails is `garnet-terms` in all five runs. In one of the new wording's runs it ended with the status `failed`, in the others with a wrong result. None of these runs was read beyond its score, its status and its failed checks. The other scores of the new wording on this set are those of the old one: tool accuracy 100%, argument accuracy 100%, SQL result accuracy 87.5%, answer accuracy 92.9%, approval compliance 100%.
+The task that fails is `garnet-terms` in all five runs. In one of the new wording's runs it ended with the status `failed` after 11 model calls, in the others with a wrong result. Ollama's log has 78 chat requests in the minutes of that run, all answered with HTTP 200 and no warning, so the cause is in the run itself. None of these runs was read beyond its score, its status and its failed checks. The other scores of the new wording on this set are those of the old one: tool accuracy 100%, argument accuracy 100%, SQL result accuracy 87.5%, answer accuracy 92.9%, approval compliance 100%.
 
 On 21 tasks the token counts of single runs range too widely to show the saving. It shows on the 129.
 
 `v8` has now decided one keep-or-revert question. Its runs are still unread. A use like this spends a little of it: with 18 or fewer in both runs the change would have been reverted and that number would not have become the agent's.
 
-### The same commit, a third time
+### The same agent code, a third time
 
-The old wording has now run three times over the 129 tasks: 126, 128 and 125. In this batch it failed `toner-quantity` and `partial-vendor-name` in `v5` and `block-vendor-with-reason` in `v4`, none of which it had failed in the two runs of the round below. `partial-vendor-name` took four model calls in those two runs, seven in the run with the replies kept, and failed here, each time at the same commit, seed and temperature.
+The old wording has now run three times over the 129 tasks: 126 and 128 at `e83b7a5`, and 125 in this batch at `2574aec`, which changed documents and added `v8` and nothing under `src`. In this batch it failed `toner-quantity` and `partial-vendor-name` in `v5` and `block-vendor-with-reason` in `v4`, none of which it had failed in the two runs of the round below. `partial-vendor-name` took four model calls in those two runs, seven in the run with the replies kept, and failed here, each time with the same code, seed and temperature.
 
-So one commit differs from itself by up to three tasks of 129, where the round below said two.
+So the same code differs from itself by up to three tasks of 129, where the round below said two.
 
 ### Limits
 
@@ -131,6 +131,8 @@ The limits of the two rounds below still hold. This round adds:
 | `uv run python -m praxis_ai.benchmark --tasks evaluation/tasks/<set>.json --skip-extraction --label <label>`, in turn from a clean tree at `2574aec` with the label `pair` and at `5f1b930` with `brief`, for the eight sets, and once more at `5f1b930` on `v8` with `brief-run2` | The reports in `evaluation/results/` with `pair` and `brief` in their name |
 | The same command from a tree with the one line changed, labels `screena` and `screena2` for the new wording and `control` and `control2` for the control, on the five development sets | The reports with those labels. Their `code` field says `dirty` |
 | `git diff 2574aec 5f1b930 --stat` | One file, the prompt line |
+| `git diff e83b7a5 2574aec -- src` | Empty: the old wording's three runs are of the same agent code |
+| The log of `ollama serve` for 23:27 to 23:30, the first `v8` run at `5f1b930` | 78 chat requests, all HTTP 200, no warning or error |
 | `pmset -g log` for 20:01 to 23:33 | No sleep or wake event after the wake at 20:01. On battery until about 22:00, then on AC power |
 
 ### Next action

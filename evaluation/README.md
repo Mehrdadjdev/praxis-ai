@@ -78,7 +78,7 @@ ollama create qwen2.5-json:7b -f Modelfile
 | Output tokens | Mean tokens the model wrote per task, reasoning included. This is what the time goes on. |
 | Extraction field accuracy | Correct fields over all fields of the invoice set. A document with no valid extraction scores zero. |
 
-Limits: 150 tasks on one synthetic company are a regression check for this agent, not an estimate of accuracy on real accounts-payable work. Answer accuracy looks for expected values and cannot tell whether the rest of the answer is true. One task is about 5 points of task success, so a difference of one task between two runs says nothing. A second run is not an exact repeat of the first, even at temperature 0 with the same seed: three runs of the default at one commit completed 126, 128 and 125 of 129 tasks. [The progress log](../docs/PROGRESS.md) has that comparison.
+Limits: 150 tasks on one synthetic company are a regression check for this agent, not an estimate of accuracy on real accounts-payable work. Answer accuracy looks for expected values and cannot tell whether the rest of the answer is true. One task is about 5 points of task success, so a difference of one task between two runs says nothing. A second run is not an exact repeat of the first, even at temperature 0 with the same seed: three runs of the default with the same agent code completed 126, 128 and 125 of 129 tasks. [The progress log](../docs/PROGRESS.md) has that comparison.
 
 ## The smaller sets
 
