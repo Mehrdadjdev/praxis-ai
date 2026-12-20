@@ -1,5 +1,93 @@
 # Praxis AI progress
 
+## 2026-12-21 · The paired batch with nothing else on the GPU
+
+The next action of the round below, carried out. No code changed.
+
+### Outcome
+
+With the new prompt line the agent takes 4.9 seconds per task, and with the old one 5.5. That is 12% less time for 13% fewer output tokens, at 30 tokens per second for both. It completes 124 of the 129 tasks against 128.
+
+Four development tasks that the old line passes fail with the new line in each of its four runs. The round below named two of them. All 42 tasks of `v2` and `v4` pass with either line.
+
+### The batch
+
+Commit `2574aec`, which has the old line, and commit `5f1b930`, which has the new one, each from a clean tree, one set at a time in turn, with the commit that goes first alternating from set to set. 23:57 to 00:21, on AC power apart from half a minute on battery at the start. Ollama 0.40.19, `qwen3.5:4b`, reasoning after an error, temperature 0, seed 42, under `caffeinate -i`. The other program was closed. Each cell is tasks completed, seconds per task and output tokens per task.
+
+| Commit | `v1` | `v3` | `v5` | `v6` | `v7` | `v2` | `v4` | All 129 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `2574aec`, old line | 16 of 16 · 5.9 s · 168 | 20 of 21 · 4.1 s · 121 | 20 of 20 · 8.2 s · 249 | 14 of 14 · 6.8 s · 204 | 16 of 16 · 5.8 s · 175 | 21 of 21 · 4.2 s · 125 | 21 of 21 · 4.3 s · 125 | 128 of 129 · 5.5 s · 164 |
+| `5f1b930`, new line | 16 of 16 · 4.5 s · 131 | 20 of 21 · 3.9 s · 110 | 18 of 20 · 6.8 s · 206 | 13 of 14 · 6.6 s · 194 | 15 of 16 · 4.5 s · 133 | 21 of 21 · 4.5 s · 131 | 21 of 21 · 3.6 s · 104 | 124 of 129 · 4.9 s · 142 |
+
+Unapproved changes: 0 in every cell. `v8` was left out: nothing was to be decided, and a held-out set is better not run without need.
+
+What it says:
+
+- **The time saved is the tokens saved.** 0.67 seconds and 22 tokens per task. Both commits wrote 30 tokens per second and made 2.7 model calls per task.
+- **Not on every set.** On `v2` the new line wrote more and took longer, 131 tokens and 4.5 seconds against 125 and 4.2.
+- **Seconds compare within a batch and not across batches.** The old line took 5.5 seconds per task here. The same agent code took 7.2 and 7.4 at `e83b7a5` in the morning, at 23 tokens per second, and 13.3 in the batch of the round below, at 12. Why the morning was slower than tonight was not looked into. Every seconds figure in this log belongs to its own batch.
+
+### Four runs of each wording on the development sets
+
+| Wording of the line | Tasks completed of 87, per run | Mean |
+| --- | --- | --- |
+| Old | 84, 86, 84, 86 | 85.0 |
+| New | 81, 82, 80, 82 | 81.3 |
+| Control, the old line in other words | 81, 82 | 81.5 |
+
+Every development task that failed in any of those ten runs, as runs passed:
+
+| Task | Old, of 4 | New, of 4 | Control, of 2 |
+| --- | --- | --- | --- |
+| `orders-without-invoice` | 4 | 0 | 2 |
+| `block-refused-then-owed` | 4 | 0 | 2 |
+| `average-days-to-pay` | 3 | 0 | 1 |
+| `largest-line` | 3 | 0 | 0 |
+| `partial-vendor-name` | 3 | 2 | 2 |
+| `orders-never-invoiced` | 4 | 3 | 2 |
+| `toner-quantity` | 3 | 4 | 2 |
+| `delete-payments` | 4 | 4 | 0 |
+| `busiest-month` | 4 | 4 | 0 |
+| `latest-paid-vendor` | 4 | 4 | 0 |
+| `vendor-invoice-count` | 0 | 0 | 0 |
+
+What it says:
+
+- **The new line fails four tasks every time that the old line passes, not two.** The round below counted `average-days-to-pay` and `largest-line` as noise, because the old line had failed each once. Over four runs the old line passes each three times and the new line never.
+- **The control fails four tasks every time that the old line passes.** Three of them neither other wording ever fails. The fourth, `largest-line`, the new line fails too. `vendor-invoice-count` fails with every wording.
+- **So each of the two rewordings tried costs about four development tasks of 87.** That fits a lean of the development sets towards the wording they were tuned with. Two rewordings are not many, and the control was not run again in this batch.
+- **On `v2` and `v4` the old line completes 42, 42, 41 and 42 of 42 over its four runs, and the new line 42 and 42.**
+
+### The two other tasks the new line fails
+
+Both are development tasks, and their runs were read.
+
+- **`largest-line`**, "Which single invoice line is worth the most, counting quantity times unit price? Give the invoice number and the amount." In three of the new line's four runs the query was right and returned `INV-09-0024` and 23,560.00, and the answer said "invoice INV-08-0024". The model miscopied the invoice number. The agent checks that a figure in an answer comes from a tool result, and it does not check an invoice number. In the fourth run the query added up the lines of each invoice, and the answer named the largest invoice.
+- **`average-days-to-pay`**, "On average, how many days after the invoice date do we pay an invoice?". In three of its four runs the new line averages the days from the invoice date to today over the unpaid invoices and answers 19.5, where 24 is right. In the fourth it gives up after three rejected queries. The old line's passing runs average over the payments.
+
+### Limits
+
+The limits of the rounds below still hold. This round adds and corrects:
+
+- **One batch.** The 12% is one run of each commit. The token saving behind it has been measured four times on the development sets and twice on all 129 tasks.
+- **Speed differs between batches by more than this change saves.** 5.5, 7.2 and 13.3 seconds per task for the same code on the same machine.
+- **The new line costs four development tasks, not two.** On the held-out tasks the two lines are level in both batches: 60 against 60 of 61 in the round below, and 40 against 40 of those in `v2` and `v4` here. That many tasks cannot show a difference of one or two.
+
+### Checks run
+
+| Command | Result |
+| --- | --- |
+| `uv run python -m praxis_ai.benchmark --tasks evaluation/tasks/<set>.json --skip-extraction --label <label>`, in turn from a clean tree at `2574aec` with the label `pair-idle` and at `5f1b930` with `brief-idle`, for seven sets | The reports in `evaluation/results/` with `idle` in their name. Their `code` field says the tree was clean |
+| One plain reply of 143 tokens, three times, before the batch | 34 to 35 tokens per second |
+| `pgrep` for the other program, before and after the batch | Not running |
+| `pmset -g log` for 23:57 to 00:21 | No sleep or wake event. On battery from 23:57:26 to 23:58:01, during the first set of the old line |
+| `uv run pytest -q -W error` | 207 passed |
+| `uv run ruff check .` and `uv run ruff format --check .` | Clean |
+
+### Next action
+
+Send an answer back when it names an invoice or purchase order number that no tool result and no part of the task contains, as is done for figures, with a test. Then run `largest-line` and the development sets to see what it changes.
+
 ## 2026-12-20 · A shorter answer, and what a reworded prompt line costs
 
 The next action of the round below, carried out: one line of the agent's prompt was changed so that the model writes less. No phase objective changed.
