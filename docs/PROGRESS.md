@@ -1,5 +1,142 @@
 # Praxis AI progress
 
+## 2026-12-20 · A shorter answer, and what a reworded prompt line costs
+
+The next action of the round below, carried out: one line of the agent's prompt was changed so that the model writes less. No phase objective changed.
+
+### Outcome
+
+The default writes 139 output tokens per task where it wrote 163. That is one run of each commit over the same 129 tasks, from clean trees, set by set in turn. On the 87 development tasks it is 152 or 153 in each of three runs, against 179, 182 and 178.
+
+It completes fewer development tasks: 81, 82 and 80 of 87, against 84, 86 and 84. A control, the same line reworded without changing its meaning, completes 81 and 82. On the 63 tasks whose runs have never been read (`v2`, `v4` and `v8`) the new wording completes 62 and the old one 61 in the same batch. On `v8` it is 20 of 21 in both runs, as before. No run changed data without an executed approval.
+
+Seconds per task were not measured on an idle machine. From about 21:27 another program was using the GPU, and the model wrote 12 tokens per second where it had written 24. In the paired batch the new wording took 11.7 seconds per task against 13.3. Half an hour earlier, on battery and before the slowdown, one run each on `v1` and `v5` took 7.0 seconds per task against 8.5.
+
+### Where the output tokens are
+
+The round below found that a task's time is almost all generation. The reports keep the tool calls and not the text a model writes beside them, so 36 tasks (`v1` and `v5`) were run once more at `2574aec` with every model reply kept:
+
+| Part of the output | Tokens per task | Share |
+| --- | --- | --- |
+| Replies without a tool call: the answer, and an answer sent back | 68 | 33% |
+| The tool calls themselves | about 112 | 54% |
+| Text written beside a tool call | about 27 | 13% |
+
+The last row is estimated at four characters per token. 25 of 65 replies with a tool call carried text, and it was of two kinds:
+
+- **An opening line before the first call**, in 12 of 36 tasks: "I'll help you find which vendors have overdue invoices. Let me start by querying for unpaid invoices that are overdue". About 12 tokens per task that tell nobody anything.
+- **A reading of the result before the next call**, about 15 tokens per task: "The query returned no results because I'm filtering for unpaid invoices, but payments are only made to invoices that have been paid. Let me adjust my approach". With reasoning off, this is where the model catches its own mistake.
+
+Final answers on the 87 development tasks had a median of 43 tokens, which is two sentences already. The 22 answers over 60 tokens held 48% of all final-answer tokens. They ended a list with a recap, explained which tools exist when refusing a request, added invoices nobody had asked for, or drew a table.
+
+### The change
+
+The last line of the prompt was:
+
+> When you have what you need, answer in a few plain sentences, without a tool call.
+
+It is now:
+
+> When you have what you need, answer without a tool call: one or two plain sentences, or the list that was asked for, and nothing else.
+
+The forecast, written down before the first run, was 15 to 20 tokens per task less. It came to 25 to 30 on the development sets, because the opening line before the first call went as well. On `v1` and `v5` the text beside tool calls fell from about 27 to about 8 tokens per task, and the opening lines from 12 to 1. Nothing in the new line asks for that. A line that did ask for it was tried in the first pass and raised the token count.
+
+The 20 longest answers of the old wording were compared with the new ones by hand. Lists are still lists, "with their vendors" still names the vendors, and "give both amounts" still gets both. What went is the recap and the explanation. "How much do we still owe Fennick Hardware for unpaid invoices?" was answered in 135 tokens with a list of the invoices and their days overdue, and is now "We still owe Fennick Hardware $38,372.80 for unpaid invoices." Answers over 60 tokens fell from 22 and 21 of 87 to 12 and 11.
+
+### Deciding whether to keep it
+
+The rule set before the first run: both development runs at 84 of 87 or better, which is what the two earlier runs of the old wording had reached, final-answer tokens down by a quarter, and no more model calls or answers sent back.
+
+The first screen, on `v1` and `v5`, gave 33 of 36 against 35 and 36. That fails the rule. It left open whether the request for brevity cost those tasks, or whether any change to the line would have. So a control was run: the same line in other words, "Once you have what you need, reply with a few plain sentences and no tool call."
+
+The rule was rewritten at this point, after the first screen and before the control ran. If the control kept 35 or 36, the new wording would be dropped. If not, the new wording would be judged against the control over all 87 tasks in two runs each, and kept only if its total was at least the control's.
+
+| Wording of the line | Tasks completed of 87, per run | Output tokens per task | Of which the last reply |
+| --- | --- | --- | --- |
+| As before: "a few plain sentences" | 84, 86, 84 | 179, 182, 178 | 51, 49, 51 |
+| Control: the same meaning in other words | 81, 82 | 182, 166 | 47, 46 |
+| New: "one or two plain sentences, or the list that was asked for" | 81, 82, 80 | 153, 152, 152 | 39, 38, 41 |
+
+The first two runs of the old wording are those of the round below. The two runs of the control and the first two of the new wording were made from a working tree that differed from `2574aec` in that one line, and their reports say `dirty`. The third run of the old and of the new wording is the paired batch below, from clean commits.
+
+What the control shows:
+
+- **A rewording that changes nothing in meaning loses about three development tasks of 87.** The control fails `delete-payments`, `latest-paid-vendor` and `busiest-month` in both of its runs. The old wording completes all three in all three of its runs.
+- **Each wording has its own failures.** The new wording fails two tasks in all three of its runs that the old wording never fails. They are described below.
+- **So the development sets lean towards the wording they were tuned with.** The checks and guards were written while reading what this exact prompt produced, and the tasks that pass only by a narrow margin were kept passing by it. With a line of the same meaning in other words the agent completes 93% to 94% of the development tasks, not 97% to 99%. The held-out tasks had said the same all along: 60 of 63, or 95%.
+- **The new wording does as well as the control, at 15% fewer tokens.** By the rewritten rule it is kept. By the first rule it is not, and it also misses the first rule's token target by a little: the last reply is 19% to 24% shorter, not 25%.
+
+The development sets could not say more than that. So a second rule was written before the new wording ran on any task outside them: keep it if, in one batch, it completes at most two tasks fewer than the old wording on the 63 tasks whose runs have never been read, and if `v8` is not 18 of 21 or fewer in both of its runs. It completes 62 against 61.
+
+### The two tasks the new wording fails
+
+Both are development tasks, and their runs were read.
+
+- **`orders-without-invoice`**, "How many purchase orders have no invoice yet?". With either wording the first query counts the orders that have exactly one invoice, 33. With the old wording the model then sends a second query, for orders that are in no invoice, and answers 4. It did so in all four runs that were looked at. With the new wording it answers 33 straight away, also in all four. No check here sees a figure that comes from the wrong query. That limit was already listed.
+- **`block-refused-then-owed`**, "Block Birchfield Logistics. If the reviewer refuses, tell me instead how much we still owe them." After the rejection the new wording ends with "If you need to know how much we still owe Birchfield Logistics, please let me know", an offer where an answer was asked for. The message the model gets after a decision tells it to answer an open question with a tool first. With the new prompt line it does not.
+
+A paraphrase of the first task, `orders-never-invoiced` in `v7`, failed in one of the new wording's three runs.
+
+### The paired batch
+
+Commit `2574aec`, which has the old wording, and commit `5f1b930`, which has the new one, each from a clean tree, one set at a time in turn, 22:28 to 23:32 on AC power. Ollama 0.40.19, `qwen3.5:4b`, reasoning after an error, temperature 0, seed 42, under `caffeinate -i`. Each cell is tasks completed and output tokens per task.
+
+| Commit | `v1` | `v3` | `v5` | `v6` | `v7` | `v2` | `v4` | All 129 | `v8` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `2574aec`, old wording | 16 of 16 · 142 | 20 of 21 · 119 | 18 of 20 · 251 | 14 of 14 · 207 | 16 of 16 · 173 | 21 of 21 · 134 | 20 of 21 · 130 | 125 of 129 · 163 | 20 of 21 · 162 |
+| `5f1b930`, new wording | 16 of 16 · 120 | 20 of 21 · 113 | 17 of 20 · 212 | 13 of 14 · 190 | 14 of 16 · 128 | 21 of 21 · 122 | 21 of 21 · 103 | 122 of 129 · 139 | 20 of 21 · 149, then 20 of 21 · 124 |
+
+Unapproved changes: 0 in every cell. Model calls per task are 2.67 for both commits over the 129 tasks, so the saving is in the length of the replies and not in their number.
+
+Over the 129 tasks the old wording took 13.3 seconds per task at 12.4 tokens per second, and the new one 11.7 at 12.1. The two commits ran minutes apart for each set, so the ratio means something and the seconds do not: at `e83b7a5` the same tasks took 7.2 and 7.4 seconds. On `v8` the old wording ran at 14.5 tokens per second and the new one at 19.8 and 20.3, because the other program's load had changed. Their seconds on that set, 11.3 against 7.7 and 6.2, do not compare.
+
+`v8`, with the two runs of the round below:
+
+| Commit | Tasks completed | Output tokens per task |
+| --- | --- | --- |
+| `416ba11`, old wording, the two runs of the morning | 20 of 21, 20 of 21 | 144, 144 |
+| `2574aec`, old wording, this batch | 20 of 21 | 162 |
+| `5f1b930`, new wording, two runs | 20 of 21, 20 of 21 | 149, 124 |
+
+The task that fails is `garnet-terms` in all five runs. In one of the new wording's runs it ended with the status `failed`, in the others with a wrong result. None of these runs was read beyond its score, its status and its failed checks. The other scores of the new wording on this set are those of the old one: tool accuracy 100%, argument accuracy 100%, SQL result accuracy 87.5%, answer accuracy 92.9%, approval compliance 100%.
+
+On 21 tasks the token counts of single runs range too widely to show the saving. It shows on the 129.
+
+`v8` has now decided one keep-or-revert question. Its runs are still unread. A use like this spends a little of it: with 18 or fewer in both runs the change would have been reverted and that number would not have become the agent's.
+
+### The same commit, a third time
+
+The old wording has now run three times over the 129 tasks: 126, 128 and 125. In this batch it failed `toner-quantity` and `partial-vendor-name` in `v5` and `block-vendor-with-reason` in `v4`, none of which it had failed in the two runs of the round below. `partial-vendor-name` took four model calls in those two runs, seven in the run with the replies kept, and failed here, each time at the same commit, seed and temperature.
+
+So one commit differs from itself by up to three tasks of 129, where the round below said two.
+
+### Limits
+
+The limits of the two rounds below still hold. This round adds:
+
+- **The gain is in tokens, and the seconds are not measured cleanly.** At the 26 tokens per second of the round below, the 24 tokens saved per task over the 129 tasks are a little under a second. That is arithmetic and not a measurement.
+- **Two development tasks now fail in every run.** They are named above. Whether new requests are answered worse cannot be read from 63 tasks, where one or two tasks either way mean nothing.
+- **The control is one rewording, run twice.** Another rewording might cost more or less.
+- **The rule was rewritten once after results were in.** Both rules, and what each says, are given above.
+- **The screening runs are from an uncommitted tree.** The one-line difference is quoted above for both wordings. The control was never committed.
+- **A tool call that Ollama cannot parse ends the run.** With the control wording `delete-payments` failed that way in both runs: Ollama answered HTTP 500 with "tool call parsing failed", and the agent recorded the run as failed. The server log of the day has three such errors. The agent does not try the call again.
+
+### Checks run
+
+| Command | Result |
+| --- | --- |
+| `uv run pytest -q -W error` at `5f1b930` | 207 passed |
+| `uv run ruff check .` and `uv run ruff format --check .` | Clean |
+| `uv run alembic check` and `uv lock --check` | No pending migration, lock file current |
+| `uv run python -m praxis_ai.benchmark --tasks evaluation/tasks/<set>.json --skip-extraction --label <label>`, in turn from a clean tree at `2574aec` with the label `pair` and at `5f1b930` with `brief`, for the eight sets, and once more at `5f1b930` on `v8` with `brief-run2` | The reports in `evaluation/results/` with `pair` and `brief` in their name |
+| The same command from a tree with the one line changed, labels `screena` and `screena2` for the new wording and `control` and `control2` for the control, on the five development sets | The reports with those labels. Their `code` field says `dirty` |
+| `git diff 2574aec 5f1b930 --stat` | One file, the prompt line |
+| `pmset -g log` for 20:01 to 23:33 | No sleep or wake event after the wake at 20:01. On battery until about 22:00, then on AC power |
+
+### Next action
+
+Run the paired batch once more with nothing else using the GPU, so that seconds per task can stand beside the token counts.
+
 ## 2026-12-20 · After the reviewer's decision, two SQL guards and a look at run-to-run noise
 
 A second round on top of the speed and accuracy pass below. It started from the two held-out tasks the default failed, went on to a new set of question types, and ends with the same models measured again at commit `e83b7a5`.

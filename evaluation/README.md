@@ -16,7 +16,7 @@ Everything here is scored by deterministic checks against the seeded data. No mo
 | `tasks/v8.json` | 21 held-out tasks, written after the code was frozen at `e83b7a5` and committed before any run. Their runs are not read. |
 | `tool_calls/v1.json` | 16 prompts with the tool, and where it is unambiguous the arguments, the first model reply should name. |
 | `invoices/v1/` | 12 seeded invoices, each as text and as PDF, and `expected.json` with the correct value of every field. |
-| `results/` | One JSON report per benchmark, task set and model. A name ending in `-baseline` is a report from before the speed and accuracy pass. `always` in a name is a run with reasoning before every call. `after` is a run at the later commit `e83b7a5`, and `after-run2` is that run made a second time. |
+| `results/` | One JSON report per benchmark, task set and model. A name ending in `-baseline` is a report from before the speed and accuracy pass. `always` in a name is a run with reasoning before every call. `after` is a run at the later commit `e83b7a5`, and `after-run2` is that run made a second time. `pair` and `brief` are one batch in which `2574aec` and `5f1b930`, the commit that asks for a shorter answer, ran in turn. `screena`, `screena2`, `control` and `control2` are the runs that decided on that commit, made from an uncommitted tree with one prompt line changed. |
 
 All expected values come from seed 7 of `praxis_ai.seed`. Tests recompute them from the generator or from a query each task names, so a task cannot drift away from the data.
 
@@ -27,6 +27,8 @@ The prompt, the tool descriptions and the checks in the agent were changed while
 `v2` and `v4` are the estimate for new requests. Nothing was changed after reading one of their runs. Three things still lean in their favour. The pass or fail of each `v2` task was seen while choosing the model. The `v2` tasks that name an invoice by number were written when the fix for that was already planned. And `v4` was written by the person who had just read every failure on the development sets.
 
 The held-out numbers to quote are those of commit `28c2788`. After that run, `v6` was written from the ids, statuses and failed checks of the two held-out tasks the default had failed, and the agent was changed on `v6`. Those two tasks are development tasks since then. Later runs of `v2` and `v4` show whether the other 40 got worse, and nothing more. For the code after that change the held-out set is `v8`.
+
+`v8` has since decided one question: whether the prompt line of `5f1b930` stays. It ran twice at that commit under a rule set beforehand, and its runs are still unread. The development sets could not decide it, because a rewording of that line with the same meaning loses about three of their 87 tasks. They lean towards the wording they were tuned with.
 
 ## Run the benchmark
 
@@ -76,7 +78,7 @@ ollama create qwen2.5-json:7b -f Modelfile
 | Output tokens | Mean tokens the model wrote per task, reasoning included. This is what the time goes on. |
 | Extraction field accuracy | Correct fields over all fields of the invoice set. A document with no valid extraction scores zero. |
 
-Limits: 150 tasks on one synthetic company are a regression check for this agent, not an estimate of accuracy on real accounts-payable work. Answer accuracy looks for expected values and cannot tell whether the rest of the answer is true. One task is about 5 points of task success, so a difference of one task between two runs says nothing. A second run is not an exact repeat of the first, even at temperature 0 with the same seed: two runs of the default at one commit differed in two of 129 tasks. [The progress log](../docs/PROGRESS.md) has that comparison.
+Limits: 150 tasks on one synthetic company are a regression check for this agent, not an estimate of accuracy on real accounts-payable work. Answer accuracy looks for expected values and cannot tell whether the rest of the answer is true. One task is about 5 points of task success, so a difference of one task between two runs says nothing. A second run is not an exact repeat of the first, even at temperature 0 with the same seed: three runs of the default at one commit completed 126, 128 and 125 of 129 tasks. [The progress log](../docs/PROGRESS.md) has that comparison.
 
 ## The smaller sets
 

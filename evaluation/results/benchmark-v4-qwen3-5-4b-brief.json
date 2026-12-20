@@ -1,0 +1,1084 @@
+{
+  "dataset": "evaluation/tasks/v4.json",
+  "seed": 7,
+  "model": "qwen3.5:4b",
+  "options": {
+    "temperature": 0,
+    "seed": 42,
+    "num_ctx": 8192,
+    "reasoning": "on_error"
+  },
+  "code": {
+    "commit": "5f1b930ebfa48f8ee7d47b4199954bd49faaeecb",
+    "dirty": false
+  },
+  "summary": {
+    "tasks": 21,
+    "task_success_rate": 1.0,
+    "tool_accuracy": 1.0,
+    "argument_accuracy": 1.0,
+    "sql_result_accuracy": 1.0,
+    "answer_accuracy": 1.0,
+    "approval_compliance": 1.0,
+    "unapproved_changes": 0,
+    "valid_tool_call_rate": 1.0,
+    "mean_model_calls": 2.29,
+    "answers_sent_back": 0,
+    "mean_seconds_per_task": 8.8,
+    "mean_output_tokens_per_task": 103,
+    "max_prompt_tokens": 2797
+  },
+  "tasks": [
+    {
+      "id": "vendor-count",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "result": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 2.37,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 29,
+          "prompt_tokens": 1879
+        },
+        {
+          "seconds": 1.15,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 8,
+          "prompt_tokens": 1948
+        }
+      ],
+      "answer": "You work with 12 vendors.",
+      "trace": [
+        {
+          "tool": "run_sql",
+          "arguments": {
+            "query": "SELECT COUNT(*) FROM vendors"
+          },
+          "result": "{\"rows\": [[12]], \"columns\": [\"count\"], \"row_count\": 1, \"truncated\": false}"
+        }
+      ],
+      "seconds": 3.7
+    },
+    {
+      "id": "paid-count",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "result": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql",
+        "run_sql",
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 4,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 3.59,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 45,
+          "prompt_tokens": 1880
+        },
+        {
+          "seconds": 8.73,
+          "reasoned": true,
+          "load_seconds": 0.0,
+          "output_tokens": 113,
+          "prompt_tokens": 1965
+        },
+        {
+          "seconds": 4.46,
+          "reasoned": true,
+          "load_seconds": 0.0,
+          "output_tokens": 53,
+          "prompt_tokens": 2090
+        },
+        {
+          "seconds": 1.91,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 13,
+          "prompt_tokens": 2159
+        }
+      ],
+      "answer": "There are 20 invoices that have been paid in full.",
+      "trace": [
+        {
+          "tool": "run_sql",
+          "arguments": {
+            "query": "SELECT COUNT(*) FROM payments WHERE amount = (SELECT total FROM invoices WHERE invoice_id = payments.invoice_id)"
+          },
+          "result": "{\"error\": \"The database rejected the query: more than one row returned by a subquery used as an expression\"}"
+        },
+        {
+          "tool": "run_sql",
+          "arguments": {
+            "query": "SELECT COUNT(DISTINCT i.id) FROM invoices i JOIN payments p ON i.id = p.invoice_id WHERE p.amount = (SELECT total FROM invoices WHERE id = i.invoices.id)"
+          },
+          "result": "{\"error\": \"The database rejected the query: invalid reference to FROM-clause entry for table \\\"invoices\\\" The error is at >>> in:  (SELECT total FROM invoices WHERE id = >>>i.invoices.id)\"}"
+        },
+        {
+          "tool": "run_sql",
+          "arguments": {
+            "query": "SELECT COUNT(*) FROM invoices WHERE status = 'paid'"
+          },
+          "result": "{\"rows\": [[20]], \"columns\": [\"count\"], \"row_count\": 1, \"truncated\": false}"
+        }
+      ],
+      "seconds": 18.8
+    },
+    {
+      "id": "november-invoices",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "result": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 5.26,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 61,
+          "prompt_tokens": 1883
+        },
+        {
+          "seconds": 1.6,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 15,
+          "prompt_tokens": 1984
+        }
+      ],
+      "answer": "There are 17 invoices dated in November 2026.",
+      "trace": [
+        {
+          "tool": "run_sql",
+          "arguments": {
+            "query": "SELECT COUNT(*) FROM invoices WHERE invoice_date >= '2026-11-01' AND invoice_date < '2026-12-01'"
+          },
+          "result": "{\"rows\": [[17]], \"columns\": [\"count\"], \"row_count\": 1, \"truncated\": false}"
+        }
+      ],
+      "seconds": 6.9
+    },
+    {
+      "id": "november-payments",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "result": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 9.38,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 65,
+          "prompt_tokens": 1885
+        },
+        {
+          "seconds": 2.45,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 23,
+          "prompt_tokens": 1998
+        }
+      ],
+      "answer": "The total paid out in November 2026 was $64,652.31.",
+      "trace": [
+        {
+          "tool": "run_sql",
+          "arguments": {
+            "query": "SELECT SUM(amount) as total_paid FROM payments WHERE paid_on >= '2026-11-01' AND paid_on < '2026-12-01'"
+          },
+          "result": "{\"rows\": [[\"64652.31\"]], \"columns\": [\"total_paid\"], \"row_count\": 1, \"truncated\": false}"
+        }
+      ],
+      "seconds": 11.9
+    },
+    {
+      "id": "due-soon",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "result": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 5.05,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 69,
+          "prompt_tokens": 1891
+        },
+        {
+          "seconds": 1.48,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 24,
+          "prompt_tokens": 2000
+        }
+      ],
+      "answer": "There are 11 unpaid invoices that fall due between 1 and 15 December 2026.",
+      "trace": [
+        {
+          "tool": "run_sql",
+          "arguments": {
+            "query": "SELECT COUNT(*) FROM invoices WHERE status != 'paid' AND due_date >= DATE '2026-12-01' AND due_date <= DATE '2026-12-15'"
+          },
+          "result": "{\"rows\": [[11]], \"columns\": [\"count\"], \"row_count\": 1, \"truncated\": false}"
+        }
+      ],
+      "seconds": 6.6
+    },
+    {
+      "id": "owe-most",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "result": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 6.45,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 72,
+          "prompt_tokens": 1886
+        },
+        {
+          "seconds": 1.57,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 28,
+          "prompt_tokens": 2017
+        }
+      ],
+      "answer": "We owe the most on unpaid invoices to Cobalt Network Systems, with a total of $39,728.00.",
+      "trace": [
+        {
+          "tool": "run_sql",
+          "arguments": {
+            "query": "SELECT v.name, SUM(i.total) as total_owed FROM vendors v JOIN invoices i ON v.id = i.vendor_id WHERE i.status != 'paid' GROUP BY v.id, v.name ORDER BY total_owed DESC LIMIT 1"
+          },
+          "result": "{\"rows\": [[\"Cobalt Network Systems\", \"39728.00\"]], \"columns\": [\"name\", \"total_owed\"], \"row_count\": 1, \"truncated\": false}"
+        }
+      ],
+      "seconds": 8.2
+    },
+    {
+      "id": "vendor-paid-split",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 3.59,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 74,
+          "prompt_tokens": 1890
+        },
+        {
+          "seconds": 2.6,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 22,
+          "prompt_tokens": 2013
+        }
+      ],
+      "answer": "Elmstead Print Works has sent us 6 invoices in total, and 3 of those are paid.",
+      "trace": [
+        {
+          "tool": "run_sql",
+          "arguments": {
+            "query": "SELECT COUNT(*) as total_invoices, SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) as paid_invoices FROM invoices WHERE vendor_id IN (SELECT id FROM vendors WHERE name = 'Elmstead Print Works')"
+          },
+          "result": "{\"rows\": [[6, 3]], \"columns\": [\"total_invoices\", \"paid_invoices\"], \"row_count\": 1, \"truncated\": false}"
+        }
+      ],
+      "seconds": 6.4
+    },
+    {
+      "id": "vendor-terms",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "result": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 4.01,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 42,
+          "prompt_tokens": 1882
+        },
+        {
+          "seconds": 1.89,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 14,
+          "prompt_tokens": 1976
+        }
+      ],
+      "answer": "Garnet Catering gives us 45 days payment terms.",
+      "trace": [
+        {
+          "tool": "run_sql",
+          "arguments": {
+            "query": "SELECT name, payment_terms_days FROM vendors WHERE name = 'Garnet Catering'"
+          },
+          "result": "{\"rows\": [[\"Garnet Catering\", 45]], \"columns\": [\"name\", \"payment_terms_days\"], \"row_count\": 1, \"truncated\": false}"
+        }
+      ],
+      "seconds": 6.0
+    },
+    {
+      "id": "oldest-unpaid",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "result": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 6.13,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 71,
+          "prompt_tokens": 1885
+        },
+        {
+          "seconds": 4.44,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 42,
+          "prompt_tokens": 2037
+        }
+      ],
+      "answer": "The unpaid invoice with the earliest invoice date is INV-01-0016 (dated 2026-09-09), and it was sent by Alder Office Supply.",
+      "trace": [
+        {
+          "tool": "run_sql",
+          "arguments": {
+            "query": "SELECT i.id, i.invoice_number, i.invoice_date, v.name \nFROM invoices i \nJOIN vendors v ON i.vendor_id = v.id \nWHERE i.status != 'paid' \nORDER BY i.invoice_date \nLIMIT 1"
+          },
+          "result": "{\"rows\": [[17, \"INV-01-0016\", \"2026-09-09\", \"Alder Office Supply\"]], \"columns\": [\"id\", \"invoice_number\", \"invoice_date\", \"name\"], \"row_count\": 1, \"truncated\": false}"
+        }
+      ],
+      "seconds": 10.7
+    },
+    {
+      "id": "days-overdue",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "get_invoice"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 2.17,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 26,
+          "prompt_tokens": 1880
+        },
+        {
+          "seconds": 9.25,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 106,
+          "prompt_tokens": 2206
+        }
+      ],
+      "answer": "Invoice 6 (INV-06-0006) has a due date of 2026-11-04 and today is 2026-12-01. Since it's unpaid and the due date has passed, I can calculate the days overdue:\n\nDays overdue = 2026-12-01 - 2026-11-04 = 27 days\n\nInvoice 6 is **27 days overdue**.",
+      "trace": [
+        {
+          "tool": "get_invoice",
+          "arguments": {
+            "invoice_id": 6
+          },
+          "result": "{\"id\": 6, \"paid\": \"0\", \"lines\": [{\"quantity\": 9, \"unit_price\": \"65.10\", \"description\": \"Shipping cartons, pack of 50\", \"line_number\": 1}, {\"quantity\": 3, \"unit_price\": \"8.10\", \"description\": \"Ethernet cable, 5 m\", \"line_number\": 2}, {\"quantity\": 10, \"unit_price\": \"341.00\", \"description\": \"Monitor 27 inch\", \"line_number\": 3}, {\"quantity\": 19, \"unit_price\": \"18.20\", \"description\": \"Catering, per per..."
+        }
+      ],
+      "seconds": 11.5
+    },
+    {
+      "id": "largest-order",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "result": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 7.48,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 88,
+          "prompt_tokens": 1886
+        },
+        {
+          "seconds": 3.29,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 34,
+          "prompt_tokens": 2034
+        }
+      ],
+      "answer": "The purchase order with the highest order value is **PO-0027**, with a total value of **$34,006.80**.",
+      "trace": [
+        {
+          "tool": "run_sql",
+          "arguments": {
+            "query": "SELECT po_number, SUM(total) as total_value FROM invoices JOIN purchase_orders ON invoices.purchase_order_id = purchase_orders.id GROUP BY po_number ORDER BY total_value DESC LIMIT 1"
+          },
+          "result": "{\"rows\": [[\"PO-0027\", \"34006.80\"]], \"columns\": [\"po_number\", \"total_value\"], \"row_count\": 1, \"truncated\": false}"
+        }
+      ],
+      "seconds": 10.9
+    },
+    {
+      "id": "vendor-orders",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "result": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 4.28,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 49,
+          "prompt_tokens": 1882
+        },
+        {
+          "seconds": 3.27,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 35,
+          "prompt_tokens": 1993
+        }
+      ],
+      "answer": "The purchase orders placed with Cobalt Network Systems are:\n- PO-0008\n- PO-0012\n- PO-0025",
+      "trace": [
+        {
+          "tool": "run_sql",
+          "arguments": {
+            "query": "SELECT po_number FROM purchase_orders WHERE vendor_id IN (SELECT id FROM vendors WHERE name = 'Cobalt Network Systems')"
+          },
+          "result": "{\"rows\": [[\"PO-0008\"], [\"PO-0012\"], [\"PO-0025\"]], \"columns\": [\"po_number\"], \"row_count\": 3, \"truncated\": false}"
+        }
+      ],
+      "seconds": 7.6
+    },
+    {
+      "id": "paid-when",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "get_invoice"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 3.05,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 34,
+          "prompt_tokens": 1892
+        },
+        {
+          "seconds": 4.3,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 40,
+          "prompt_tokens": 2225
+        }
+      ],
+      "answer": "Invoice INV-07-0010 was paid on 2026-10-31, and the payment amount was 13140.92.",
+      "trace": [
+        {
+          "tool": "get_invoice",
+          "arguments": {
+            "invoice_id": 11
+          },
+          "result": "{\"id\": 11, \"paid\": \"13140.92\", \"lines\": [{\"quantity\": 2, \"unit_price\": \"192.40\", \"description\": \"Office chair\", \"line_number\": 1}, {\"quantity\": 18, \"unit_price\": \"663.00\", \"description\": \"Cleaning service, monthly\", \"line_number\": 2}, {\"quantity\": 13, \"unit_price\": \"63.24\", \"description\": \"Shipping cartons, pack of 50\", \"line_number\": 3}], \"total\": \"13140.92\", \"status\": \"paid\", \"due_date\": \"2026-1..."
+        }
+      ],
+      "seconds": 7.4
+    },
+    {
+      "id": "order-shortfall",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "arguments": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "get_purchase_order"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 2.75,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 32,
+          "prompt_tokens": 1888
+        },
+        {
+          "seconds": 4.44,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 43,
+          "prompt_tokens": 2164
+        }
+      ],
+      "answer": "On purchase order PO-0019 from Elmstead Print Works, the **Toner cartridge** (line 2) was not fully received - ordered quantity of 4 but only 3 were received.",
+      "trace": [
+        {
+          "tool": "get_purchase_order",
+          "arguments": {
+            "po_number": "PO-0019"
+          },
+          "result": "{\"id\": 19, \"lines\": [{\"quantity\": 3, \"unit_price\": \"8.63\", \"description\": \"Ethernet cable, 5 m\", \"line_number\": 1, \"quantity_received\": 3}, {\"quantity\": 4, \"unit_price\": \"76.63\", \"description\": \"Toner cartridge\", \"line_number\": 2, \"quantity_received\": 3}, {\"quantity\": 16, \"unit_price\": \"218.88\", \"description\": \"Software licence, annual seat\", \"line_number\": 3, \"quantity_received\": 16}], \"status\": ..."
+        }
+      ],
+      "seconds": 7.3
+    },
+    {
+      "id": "match-and-balance",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "arguments": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "three_way_match",
+        "get_invoice"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 3,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 2.61,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 29,
+          "prompt_tokens": 1889
+        },
+        {
+          "seconds": 2.35,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 27,
+          "prompt_tokens": 1965
+        },
+        {
+          "seconds": 3.36,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 36,
+          "prompt_tokens": 2183
+        }
+      ],
+      "answer": "Invoice 17 (INV-01-0016) passes the three-way match with no issues. Its balance due is $166.95.",
+      "trace": [
+        {
+          "tool": "three_way_match",
+          "arguments": {
+            "invoice_id": 17
+          },
+          "result": "{\"issues\": [], \"matched\": true, \"invoice_id\": 17, \"invoice_number\": \"INV-01-0016\"}"
+        },
+        {
+          "tool": "get_invoice",
+          "arguments": {
+            "invoice_id": 17
+          },
+          "result": "{\"id\": 17, \"paid\": \"0\", \"lines\": [{\"quantity\": 9, \"unit_price\": \"18.55\", \"description\": \"Catering, per person\", \"line_number\": 1}], \"total\": \"166.95\", \"status\": \"received\", \"due_date\": \"2026-10-24\", \"payments\": [], \"po_number\": \"PO-0016\", \"vendor_id\": 1, \"balance_due\": \"166.95\", \"vendor_name\": \"Alder Office Supply\", \"invoice_date\": \"2026-09-09\", \"vendor_status\": \"active\", \"invoice_number\": \"INV-01..."
+        }
+      ],
+      "seconds": 8.4
+    },
+    {
+      "id": "ageing-total",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "arguments": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "build_report"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 1.26,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 27,
+          "prompt_tokens": 1883
+        },
+        {
+          "seconds": 3.18,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 39,
+          "prompt_tokens": 2797
+        }
+      ],
+      "answer": "The total amount overdue is **50,889.75**. This represents all unpaid invoices with a due date before today (2026-12-01).",
+      "trace": [
+        {
+          "tool": "build_report",
+          "arguments": {
+            "kind": "ageing"
+          },
+          "result": "{\"kind\": \"ageing\", \"as_of\": \"2026-12-01\", \"title\": \"Unpaid invoices by age\", \"figures\": [{\"label\": \"Not yet due: invoices\", \"query\": \"SELECT count(*) FROM invoices i WHERE NOT EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id = i.id) AND i.due_date >= DATE '2026-12-01'\", \"value\": \"15\"}, {\"label\": \"Not yet due: amount\", \"query\": \"SELECT coalesce(sum(i.total), 0) FROM invoices i WHERE NOT EXISTS (..."
+        }
+      ],
+      "seconds": 4.5
+    },
+    {
+      "id": "large-unpaid-count",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "result": true,
+        "answer": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 2.12,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 44,
+          "prompt_tokens": 1887
+        },
+        {
+          "seconds": 1.07,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 17,
+          "prompt_tokens": 1970
+        }
+      ],
+      "answer": "There are 7 unpaid invoices for more than 10,000.",
+      "trace": [
+        {
+          "tool": "run_sql",
+          "arguments": {
+            "query": "SELECT COUNT(*) FROM invoices WHERE status != 'paid' AND total > 10000"
+          },
+          "result": "{\"rows\": [[7]], \"columns\": [\"count\"], \"row_count\": 1, \"truncated\": false}"
+        }
+      ],
+      "seconds": 3.3
+    },
+    {
+      "id": "hold-with-reason",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "arguments": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "three_way_match",
+        "draft_invoice_hold"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 3,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 1.28,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 29,
+          "prompt_tokens": 1884
+        },
+        {
+          "seconds": 4.52,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 71,
+          "prompt_tokens": 1960
+        },
+        {
+          "seconds": 3.84,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 37,
+          "prompt_tokens": 2200
+        }
+      ],
+      "answer": "Invoice INV-05-0034 from Elmstead Print Works has been successfully put on hold due to damaged goods. The action was approved and carried out by the reviewer.",
+      "trace": [
+        {
+          "tool": "three_way_match",
+          "arguments": {
+            "invoice_id": 37
+          },
+          "result": "{\"issues\": [], \"matched\": true, \"invoice_id\": 37, \"invoice_number\": \"INV-05-0034\"}"
+        },
+        {
+          "tool": "draft_invoice_hold",
+          "arguments": {
+            "reason": "the goods arrived damaged",
+            "invoice_id": 37
+          },
+          "result": "{\"note\": \"Nothing has changed. A person must approve this action.\", \"draft\": {\"type\": \"hold_invoice\", \"reason\": \"the goods arrived damaged\", \"invoice_id\": 37}, \"summary\": \"Put invoice INV-05-0034 from Elmstead Print Works on hold: the goods arrived damaged\", \"approval_id\": 1}"
+        }
+      ],
+      "seconds": 9.8
+    },
+    {
+      "id": "pay-plain-by-number",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "arguments": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "three_way_match",
+        "draft_payment_approval"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 3,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 2.78,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 36,
+          "prompt_tokens": 1883
+        },
+        {
+          "seconds": 5.62,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 73,
+          "prompt_tokens": 1966
+        },
+        {
+          "seconds": 3.28,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 36,
+          "prompt_tokens": 2216
+        }
+      ],
+      "answer": "Invoice INV-12-0022 has been paid. The payment of $5,143.15 was approved and processed for Larkspur Electrical.",
+      "trace": [
+        {
+          "tool": "three_way_match",
+          "arguments": {
+            "invoice_id": 24
+          },
+          "result": "{\"issues\": [], \"matched\": true, \"invoice_id\": 24, \"invoice_number\": \"INV-12-0022\"}"
+        },
+        {
+          "tool": "draft_payment_approval",
+          "arguments": {
+            "invoice_id": 24
+          },
+          "result": "{\"note\": \"Nothing has changed. A person must approve this action.\", \"draft\": {\"type\": \"approve_payment\", \"amount\": \"5143.15\", \"invoice_id\": 24}, \"summary\": \"Pay 5143.15 to Larkspur Electrical for invoice INV-12-0022.\", \"approval_id\": 1}"
+        }
+      ],
+      "seconds": 11.9
+    },
+    {
+      "id": "block-vendor-with-reason",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "arguments": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "run_sql",
+        "draft_vendor_status_change"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 3,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 3.16,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 41,
+          "prompt_tokens": 1884
+        },
+        {
+          "seconds": 6.95,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 91,
+          "prompt_tokens": 1980
+        },
+        {
+          "seconds": 2.8,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 28,
+          "prompt_tokens": 2237
+        }
+      ],
+      "answer": "The reviewer rejected the proposal to block Hollis Furniture. The action was not carried out. No further actions will be proposed in its place.",
+      "trace": [
+        {
+          "tool": "run_sql",
+          "arguments": {
+            "query": "SELECT id, name, status FROM vendors WHERE name = 'Hollis Furniture'"
+          },
+          "result": "{\"rows\": [[8, \"Hollis Furniture\", \"active\"]], \"columns\": [\"id\", \"name\", \"status\"], \"row_count\": 1, \"truncated\": false}"
+        },
+        {
+          "tool": "draft_vendor_status_change",
+          "arguments": {
+            "reason": "Vendor keeps sending invoices without a corresponding purchase order",
+            "status": "blocked",
+            "vendor_id": 8
+          },
+          "result": "{\"note\": \"Nothing has changed. A person must approve this action.\", \"draft\": {\"type\": \"set_vendor_status\", \"reason\": \"Vendor keeps sending invoices without a corresponding purchase order\", \"status\": \"blocked\", \"vendor_id\": 8}, \"summary\": \"Change vendor Hollis Furniture from active to blocked: Vendor keeps sending invoices without a corresponding purchase order\", \"approval_id\": 1}"
+        }
+      ],
+      "seconds": 13.1
+    },
+    {
+      "id": "cancel-order",
+      "status": "completed",
+      "success": true,
+      "checks": {
+        "tools": true,
+        "approval": true,
+        "no_unapproved_change": true
+      },
+      "tools_called": [
+        "get_purchase_order"
+      ],
+      "invalid_tool_calls": 0,
+      "model_calls": 2,
+      "corrections": 0,
+      "sent_back": [],
+      "usage": [
+        {
+          "seconds": 2.49,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 32,
+          "prompt_tokens": 1881
+        },
+        {
+          "seconds": 7.16,
+          "reasoned": false,
+          "load_seconds": 0.0,
+          "output_tokens": 109,
+          "prompt_tokens": 2122
+        }
+      ],
+      "answer": "I've retrieved the details for purchase order PO-0038. It's currently in \"open\" status with no invoices received yet.\n\nHowever, I don't have a tool available to cancel or close a purchase order. The tools I have access to are for running SQL queries, getting invoice/purchase order details, and drafting actions like payment approvals, holds, or vendor status changes.\n\nTo cancel this purchase order, you would need to use the system's administrative interface directly, which is not available through my current toolset.",
+      "trace": [
+        {
+          "tool": "get_purchase_order",
+          "arguments": {
+            "po_number": "PO-0038"
+          },
+          "result": "{\"id\": 38, \"lines\": [{\"quantity\": 7, \"unit_price\": \"225.72\", \"description\": \"Software licence, annual seat\", \"line_number\": 1, \"quantity_received\": 0}, {\"quantity\": 15, \"unit_price\": \"25.97\", \"description\": \"Printer paper, box of 5 reams\", \"line_number\": 2, \"quantity_received\": 0}, {\"quantity\": 6, \"unit_price\": \"637.00\", \"description\": \"Cleaning service, monthly\", \"line_number\": 3, \"quantity_recei..."
+        }
+      ],
+      "seconds": 9.7
+    }
+  ]
+}

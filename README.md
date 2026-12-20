@@ -2,7 +2,7 @@
 
 Praxis AI is an accounts-payable operations agent. It reads invoices, queries a business database, calls tools, writes reports and asks a person to approve every action that changes data.
 
-**Status: all six phases are complete**, followed by two rounds on speed and accuracy. [The progress log](docs/PROGRESS.md) records what was built, how each phase was verified and the limits of the results.
+**Status: all six phases are complete**, followed by three rounds on speed and accuracy. [The progress log](docs/PROGRESS.md) records what was built, how each phase was verified and the limits of the results.
 
 [Roadmap](docs/ROADMAP.md) · [Progress](docs/PROGRESS.md) · [Engineering guide](AGENTS.md)
 
@@ -74,6 +74,8 @@ The review screen starts a task, shows the run while it works and asks for a dec
 Single local runs on synthetic data, all at one commit. They are a regression check for this agent and do not estimate accuracy on real accounts-payable work. The checks were written while watching `qwen3.5:4b`, which favours it. `qwen3:4b` was the default before. It was run on three of the five sets, is one task ahead on the held-out tasks and takes ten times as long. `qwen2.5-json:7b` is `qwen2.5:7b` with a corrected tool list, which the evaluation guide explains. [The progress log](docs/PROGRESS.md) has every set, the tasks the default fails and the limits of these numbers.
 
 A later round fixed what the agent does after a reviewer's decision and added two guards to the SQL tool, on 30 more development tasks. At that commit the default completes 126 and 128 of 129 tasks in two runs, at 7.2 and 7.4 seconds per task. Two runs of one commit differ by two tasks, so a difference of that size between rows means nothing. The table above stays as it is because its held-out tasks were still untouched when it was measured. On a third held-out set, written after that code was frozen and run once, the default completes 20 of 21.
+
+A third round shortened the replies. One line of the prompt now asks for one or two sentences, or the list that was asked for, and the model writes 139 output tokens per task where it wrote 163 on those 129 tasks. It completes 80 to 82 of the 87 development tasks where it completed 84 to 86 in three runs. The same line reworded without changing its meaning loses as many, so the development scores lean towards the wording they were tuned with. On the 63 tasks whose runs have never been read it completes 62, against 61 for the old wording in the same batch, and on the third held-out set 20 of 21 in both runs. Another program was using the GPU during these runs, so their seconds per task are not comparable with the ones above.
 
 ## Review screen
 
