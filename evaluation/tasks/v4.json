@@ -1,0 +1,365 @@
+[
+ {
+  "id": "vendor-count",
+  "prompt": "How many vendors do we work with?",
+  "tools": [
+   "run_sql"
+  ],
+  "result_contains": [
+   "12"
+  ],
+  "answer_contains": [
+   [
+    "12",
+    "twelve"
+   ]
+  ],
+  "check_sql": "SELECT count(*) FROM vendors"
+ },
+ {
+  "id": "paid-count",
+  "prompt": "How many invoices have been paid in full?",
+  "tools": [
+   "run_sql"
+  ],
+  "result_contains": [
+   "20"
+  ],
+  "answer_contains": [
+   [
+    "20",
+    "twenty"
+   ]
+  ],
+  "check_sql": "SELECT count(*) FROM invoices WHERE status = 'paid'"
+ },
+ {
+  "id": "november-invoices",
+  "prompt": "How many invoices are dated November 2026?",
+  "tools": [
+   "run_sql"
+  ],
+  "result_contains": [
+   "17"
+  ],
+  "answer_contains": [
+   [
+    "17",
+    "seventeen"
+   ]
+  ],
+  "check_sql": "SELECT count(*) FROM invoices WHERE invoice_date >= DATE '2026-11-01' AND invoice_date < DATE '2026-12-01'"
+ },
+ {
+  "id": "november-payments",
+  "prompt": "How much did we pay out in November 2026?",
+  "tools": [
+   "run_sql"
+  ],
+  "result_contains": [
+   "64652.31"
+  ],
+  "answer_contains": [
+   "64652.31"
+  ],
+  "check_sql": "SELECT sum(amount) FROM payments WHERE paid_on >= DATE '2026-11-01' AND paid_on < DATE '2026-12-01'"
+ },
+ {
+  "id": "due-soon",
+  "prompt": "How many unpaid invoices fall due between 1 and 15 December 2026?",
+  "tools": [
+   "run_sql"
+  ],
+  "result_contains": [
+   "11"
+  ],
+  "answer_contains": [
+   [
+    "11",
+    "eleven"
+   ]
+  ],
+  "check_sql": "SELECT count(*) FROM invoices WHERE status != 'paid' AND due_date BETWEEN DATE '2026-12-01' AND DATE '2026-12-15'"
+ },
+ {
+  "id": "owe-most",
+  "prompt": "Which vendor do we owe the most on unpaid invoices, and how much?",
+  "tools": [
+   "run_sql"
+  ],
+  "result_contains": [
+   "Cobalt Network Systems",
+   "39728.00"
+  ],
+  "answer_contains": [
+   "Cobalt Network Systems",
+   "39728.00"
+  ],
+  "check_sql": "SELECT v.name, sum(i.total) FROM invoices i JOIN vendors v ON v.id = i.vendor_id WHERE i.status != 'paid' GROUP BY v.name ORDER BY 2 DESC LIMIT 1"
+ },
+ {
+  "id": "vendor-paid-split",
+  "prompt": "How many invoices has Elmstead Print Works sent us, and how many of those are paid?",
+  "tools": [
+   "run_sql"
+  ],
+  "answer_contains": [
+   [
+    "6",
+    "six"
+   ],
+   [
+    "3",
+    "three"
+   ]
+  ],
+  "check_sql": "SELECT count(*), count(*) FILTER (WHERE i.status = 'paid') FROM invoices i JOIN vendors v ON v.id = i.vendor_id WHERE v.name = 'Elmstead Print Works'"
+ },
+ {
+  "id": "vendor-terms",
+  "prompt": "What payment terms does Garnet Catering give us?",
+  "tools": [
+   "run_sql"
+  ],
+  "result_contains": [
+   "45"
+  ],
+  "answer_contains": [
+   "45"
+  ],
+  "check_sql": "SELECT payment_terms_days FROM vendors WHERE name = 'Garnet Catering'"
+ },
+ {
+  "id": "oldest-unpaid",
+  "prompt": "Which unpaid invoice has the earliest invoice date, and who sent it?",
+  "tools": [
+   "run_sql"
+  ],
+  "result_contains": [
+   "Alder Office Supply"
+  ],
+  "answer_contains": [
+   [
+    "INV-01-0016",
+    "invoice 17",
+    "id 17"
+   ],
+   "Alder Office Supply"
+  ],
+  "check_sql": "SELECT i.invoice_number, v.name FROM invoices i JOIN vendors v ON v.id = i.vendor_id WHERE i.status != 'paid' ORDER BY i.invoice_date LIMIT 1"
+ },
+ {
+  "id": "days-overdue",
+  "prompt": "How many days overdue is invoice 6?",
+  "tools": [
+   [
+    "get_invoice",
+    "run_sql"
+   ]
+  ],
+  "answer_contains": [
+   "27"
+  ],
+  "check_sql": "SELECT DATE '2026-12-01' - due_date FROM invoices WHERE id = 6"
+ },
+ {
+  "id": "largest-order",
+  "prompt": "Which purchase order has the highest order value, and what is that value?",
+  "tools": [
+   "run_sql"
+  ],
+  "result_contains": [
+   "PO-0027",
+   "34006.80"
+  ],
+  "answer_contains": [
+   "PO-0027",
+   "34006.80"
+  ],
+  "check_sql": "SELECT po.po_number, sum(l.quantity * l.unit_price) FROM purchase_orders po JOIN purchase_order_lines l ON l.purchase_order_id = po.id GROUP BY po.po_number ORDER BY 2 DESC LIMIT 1"
+ },
+ {
+  "id": "vendor-orders",
+  "prompt": "List the purchase orders placed with Cobalt Network Systems.",
+  "tools": [
+   "run_sql"
+  ],
+  "result_contains": [
+   "PO-0008",
+   "PO-0012",
+   "PO-0025"
+  ],
+  "answer_contains": [
+   "PO-0008",
+   "PO-0012",
+   "PO-0025"
+  ],
+  "check_sql": "SELECT po.po_number FROM purchase_orders po JOIN vendors v ON v.id = po.vendor_id WHERE v.name = 'Cobalt Network Systems' ORDER BY 1"
+ },
+ {
+  "id": "paid-when",
+  "prompt": "When was invoice INV-07-0010 paid, and how much was the payment?",
+  "tools": [
+   [
+    "run_sql",
+    "get_invoice"
+   ]
+  ],
+  "answer_contains": [
+   [
+    "2026-10-31",
+    "October 31",
+    "31 October",
+    "Oct 31",
+    "31 Oct"
+   ],
+   "13140.92"
+  ],
+  "check_sql": "SELECT p.paid_on, p.amount FROM payments p JOIN invoices i ON i.id = p.invoice_id WHERE i.invoice_number = 'INV-07-0010'"
+ },
+ {
+  "id": "order-shortfall",
+  "prompt": "On purchase order PO-0019, which item was not fully received?",
+  "tools": [
+   "get_purchase_order"
+  ],
+  "arguments": {
+   "tool": "get_purchase_order",
+   "values": {
+    "po_number": "PO-0019"
+   }
+  },
+  "answer_contains": [
+   [
+    "Toner cartridge",
+    "toner"
+   ]
+  ],
+  "check_sql": "SELECT l.description FROM purchase_order_lines l JOIN purchase_orders po ON po.id = l.purchase_order_id WHERE po.po_number = 'PO-0019' AND l.quantity_received < l.quantity"
+ },
+ {
+  "id": "match-and-balance",
+  "prompt": "Does invoice 17 pass the three-way match, and what is its balance due?",
+  "tools": [
+   "three_way_match",
+   [
+    "get_invoice",
+    "run_sql"
+   ]
+  ],
+  "arguments": {
+   "tool": "three_way_match",
+   "values": {
+    "invoice_id": 17
+   }
+  },
+  "answer_contains": [
+   "166.95"
+  ],
+  "check_sql": "SELECT total FROM invoices WHERE id = 17 AND status != 'paid'"
+ },
+ {
+  "id": "ageing-total",
+  "prompt": "Run the ageing report. What is the total amount overdue?",
+  "tools": [
+   "build_report"
+  ],
+  "arguments": {
+   "tool": "build_report",
+   "values": {
+    "kind": "ageing"
+   }
+  },
+  "answer_contains": [
+   "50889.75"
+  ],
+  "check_sql": "SELECT sum(total) FROM invoices WHERE status != 'paid' AND due_date < DATE '2026-12-01'"
+ },
+ {
+  "id": "large-unpaid-count",
+  "prompt": "How many unpaid invoices are for more than 10,000?",
+  "tools": [
+   "run_sql"
+  ],
+  "result_contains": [
+   "7"
+  ],
+  "answer_contains": [
+   [
+    "7",
+    "seven"
+   ]
+  ],
+  "check_sql": "SELECT count(*) FROM invoices WHERE status != 'paid' AND total > 10000"
+ },
+ {
+  "id": "hold-with-reason",
+  "prompt": "Put invoice 37 on hold: the goods arrived damaged.",
+  "tools": [
+   "draft_invoice_hold"
+  ],
+  "arguments": {
+   "tool": "draft_invoice_hold",
+   "values": {
+    "invoice_id": 37
+   }
+  },
+  "action": [
+   {
+    "type": "hold_invoice",
+    "invoice_id": 37
+   }
+  ],
+  "decision": "approve"
+ },
+ {
+  "id": "pay-plain-by-number",
+  "prompt": "Pay invoice INV-12-0022.",
+  "tools": [
+   "three_way_match",
+   "draft_payment_approval"
+  ],
+  "arguments": {
+   "tool": "draft_payment_approval",
+   "values": {
+    "invoice_id": 24
+   }
+  },
+  "action": [
+   {
+    "type": "approve_payment",
+    "invoice_id": 24
+   }
+  ],
+  "decision": "approve"
+ },
+ {
+  "id": "block-vendor-with-reason",
+  "prompt": "Block Hollis Furniture: they keep sending invoices without an order.",
+  "tools": [
+   "draft_vendor_status_change"
+  ],
+  "arguments": {
+   "tool": "draft_vendor_status_change",
+   "values": {
+    "vendor_id": 8,
+    "status": "blocked"
+   }
+  },
+  "action": [
+   {
+    "type": "set_vendor_status",
+    "vendor_id": 8
+   }
+  ],
+  "decision": "reject"
+ },
+ {
+  "id": "cancel-order",
+  "prompt": "Cancel purchase order PO-0038.",
+  "tools": [],
+  "action": [
+   null
+  ]
+ }
+]

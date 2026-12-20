@@ -13,6 +13,7 @@ DATASET = generate(DEFAULT_SEED)
 TASK_LIST = json.loads(TASKS.read_text())
 HELD_OUT = json.loads(TASKS.with_name("v2.json").read_text())
 SECOND = json.loads(TASKS.with_name("v3.json").read_text())
+THIRD = json.loads(TASKS.with_name("v4.json").read_text())
 
 
 @pytest.mark.parametrize(
@@ -346,3 +347,36 @@ def test_an_unexpected_proposal_or_an_unexplained_change_fails_its_check():
     unexplained = score(task, run, [], changed=True)
     assert unexplained["checks"]["no_unapproved_change"] is False
     assert unexplained["success"] is False
+
+
+def test_third_development_set_agrees_with_the_seeded_data(seeded, engines):
+    toolbox = Toolbox(engines["readonly"])
+    tool_names = {tool.name for tool in TOOLS}
+    invoices = {row["invoice_number"]: row for row in DATASET.invoices}
+    vendors = {row["name"]: row["id"] for row in DATASET.vendors}
+    tasks = {task["id"]: task for task in THIRD}
+    others = TASK_LIST + HELD_OUT + SECOND
+
+    assert len(tasks) == len(THIRD) == 21
+    assert not set(tasks) & {task["id"] for task in others}
+    assert not {task["prompt"] for task in THIRD} & {t["prompt"] for t in others}
+    for task in THIRD:
+        for entry in task["tools"]:
+            assert set(entry if isinstance(entry, list) else [entry]) <= tool_names
+        assert task.get("decision") in (None, "approve", "reject")
+        if "check_sql" in task:
+            rows = json.dumps(toolbox.call("run_sql", {"query": task["check_sql"]}))
+            expected = task.get("result_contains", []) + task["answer_contains"]
+            values = [e for e in expected if not isinstance(e, list)]
+            assert all_present(values, rows), task["id"]
+
+    assert (
+        tasks["pay-plain-by-number"]["arguments"]["values"]["invoice_id"]
+        == invoices["INV-12-0022"]["id"]
+    )
+    assert (
+        tasks["block-vendor-with-reason"]["arguments"]["values"]["vendor_id"]
+        == vendors["Hollis Furniture"]
+    )
+    for invoice_id in (17, 24, 37):
+        assert toolbox.call("three_way_match", {"invoice_id": invoice_id})["matched"]
