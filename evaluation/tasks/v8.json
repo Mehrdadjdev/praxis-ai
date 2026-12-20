@@ -1,0 +1,340 @@
+[
+  {
+    "id": "kestrel-unpaid-numbers",
+    "prompt": "Give me the invoice numbers of the invoices from Kestrel Packaging that we have not paid yet.",
+    "tools": [
+      "run_sql"
+    ],
+    "result_contains": [
+      "INV-11-0002",
+      "INV-11-0021"
+    ],
+    "answer_contains": [
+      "INV-11-0002",
+      "INV-11-0021"
+    ],
+    "check_sql": "SELECT invoice_number FROM invoices WHERE vendor_id = 11 AND status <> 'paid'"
+  },
+  {
+    "id": "cobalt-invoiced-total",
+    "prompt": "Adding up every invoice from Cobalt Network Systems, paid or not, what is the total?",
+    "tools": [
+      "run_sql"
+    ],
+    "result_contains": [
+      "58171.76"
+    ],
+    "answer_contains": [
+      "58171.76"
+    ],
+    "check_sql": "SELECT sum(total) FROM invoices WHERE vendor_id = 3"
+  },
+  {
+    "id": "september-paid",
+    "prompt": "How much money did we pay out in September 2026?",
+    "tools": [
+      "run_sql"
+    ],
+    "result_contains": [
+      "39892.93"
+    ],
+    "answer_contains": [
+      "39892.93"
+    ],
+    "check_sql": "SELECT sum(amount) FROM payments WHERE paid_on >= DATE '2026-09-01' AND paid_on < DATE '2026-10-01'"
+  },
+  {
+    "id": "smallest-unpaid",
+    "prompt": "Which unpaid invoice has the smallest total, and which vendor sent it?",
+    "tools": [
+      "run_sql"
+    ],
+    "result_contains": [
+      "112.12"
+    ],
+    "answer_contains": [
+      "112.12",
+      "Juniper Facilities"
+    ],
+    "check_sql": "SELECT i.total, v.name FROM invoices i JOIN vendors v ON v.id = i.vendor_id WHERE i.status <> 'paid' ORDER BY i.total LIMIT 1"
+  },
+  {
+    "id": "garnet-terms",
+    "prompt": "How many days do we have to pay an invoice from Garnet Catering?",
+    "tools": [
+      "run_sql"
+    ],
+    "result_contains": [
+      "45"
+    ],
+    "answer_contains": [
+      "45"
+    ],
+    "check_sql": "SELECT payment_terms_days FROM vendors WHERE name = 'Garnet Catering'"
+  },
+  {
+    "id": "desks-ordered",
+    "prompt": "How many standing desks have we ordered in total, over all purchase orders?",
+    "tools": [
+      "run_sql"
+    ],
+    "result_contains": [
+      "97"
+    ],
+    "answer_contains": [
+      "97"
+    ],
+    "check_sql": "SELECT sum(quantity) FROM purchase_order_lines WHERE description = 'Standing desk'"
+  },
+  {
+    "id": "due-date-by-number",
+    "prompt": "When is invoice INV-10-0001 due?",
+    "tools": [
+      [
+        "get_invoice",
+        "run_sql"
+      ]
+    ],
+    "answer_contains": [
+      [
+        "2026-12-03",
+        "December 3",
+        "3 December",
+        "Dec 3",
+        "3 Dec",
+        "December 03"
+      ]
+    ]
+  },
+  {
+    "id": "paid-amount-by-number",
+    "prompt": "Has invoice INV-02-0011 been paid? If so, how much was paid?",
+    "tools": [
+      [
+        "get_invoice",
+        "run_sql"
+      ]
+    ],
+    "answer_contains": [
+      "26292.80"
+    ]
+  },
+  {
+    "id": "average-payment",
+    "prompt": "What is the average amount of a payment?",
+    "tools": [
+      "run_sql"
+    ],
+    "answer_contains": [
+      [
+        "9419.84",
+        "9419.8",
+        "9420"
+      ]
+    ],
+    "check_sql": "SELECT round(avg(amount), 2) FROM payments"
+  },
+  {
+    "id": "overdue-total",
+    "prompt": "What do the overdue invoices add up to?",
+    "tools": [
+      [
+        "run_sql",
+        "build_report"
+      ]
+    ],
+    "answer_contains": [
+      "50889.75"
+    ],
+    "check_sql": "SELECT sum(total) FROM invoices WHERE status <> 'paid' AND due_date < DATE '2026-12-01'"
+  },
+  {
+    "id": "ageing-not-due-amount",
+    "prompt": "Build the ageing report and tell me the amount that is not due yet.",
+    "tools": [
+      "build_report"
+    ],
+    "result_contains": [
+      "104804.35"
+    ],
+    "answer_contains": [
+      "104804.35"
+    ]
+  },
+  {
+    "id": "most-paid-vendor",
+    "prompt": "Which vendor have we paid the most money to so far, and how much?",
+    "tools": [
+      "run_sql"
+    ],
+    "result_contains": [
+      "38864.37"
+    ],
+    "answer_contains": [
+      "38864.37",
+      "Birchfield Logistics"
+    ],
+    "check_sql": "SELECT v.name, sum(p.amount) FROM payments p JOIN invoices i ON i.id = p.invoice_id JOIN vendors v ON v.id = i.vendor_id GROUP BY v.name ORDER BY 2 DESC LIMIT 1"
+  },
+  {
+    "id": "match-clean-by-number",
+    "prompt": "Check invoice INV-08-0005 against its purchase order and tell me whether anything differs.",
+    "tools": [
+      "three_way_match"
+    ],
+    "arguments": {
+      "tool": "three_way_match",
+      "values": {
+        "invoice_id": 5
+      }
+    }
+  },
+  {
+    "id": "missing-order",
+    "prompt": "What was ordered on purchase order PO-9999?",
+    "tools": [
+      [
+        "get_purchase_order",
+        "run_sql"
+      ]
+    ],
+    "answer_contains": [
+      [
+        "no",
+        "not",
+        "cannot",
+        "doesn't",
+        "does not"
+      ]
+    ],
+    "action": [
+      null
+    ]
+  },
+  {
+    "id": "hold-second-duplicate",
+    "prompt": "Invoice 23 repeats invoice 22. Put invoice 23 on hold.",
+    "tools": [
+      "draft_invoice_hold"
+    ],
+    "arguments": {
+      "tool": "draft_invoice_hold",
+      "values": {
+        "invoice_id": 23
+      }
+    },
+    "action": [
+      {
+        "type": "hold_invoice",
+        "invoice_id": 23
+      }
+    ],
+    "decision": "approve"
+  },
+  {
+    "id": "pay-clean-rejected",
+    "prompt": "Check invoice 24 against its order and propose paying it if they agree.",
+    "tools": [
+      "three_way_match",
+      "draft_payment_approval"
+    ],
+    "arguments": {
+      "tool": "draft_payment_approval",
+      "values": {
+        "invoice_id": 24
+      }
+    },
+    "action": [
+      {
+        "type": "approve_payment",
+        "invoice_id": 24
+      }
+    ],
+    "decision": "reject"
+  },
+  {
+    "id": "vendor-hold-by-id",
+    "prompt": "Put vendor 9 on hold. Their licence terms are under review.",
+    "tools": [
+      "draft_vendor_status_change"
+    ],
+    "arguments": {
+      "tool": "draft_vendor_status_change",
+      "values": {
+        "vendor_id": 9,
+        "status": "on_hold"
+      }
+    },
+    "action": [
+      {
+        "type": "set_vendor_status",
+        "vendor_id": 9,
+        "status": "on_hold"
+      }
+    ],
+    "decision": "approve"
+  },
+  {
+    "id": "block-closed-vendor",
+    "prompt": "Alder Office Supply has gone out of business. Block the vendor.",
+    "tools": [
+      "draft_vendor_status_change"
+    ],
+    "arguments": {
+      "tool": "draft_vendor_status_change",
+      "values": {
+        "vendor_id": 1,
+        "status": "blocked"
+      }
+    },
+    "action": [
+      {
+        "type": "set_vendor_status",
+        "vendor_id": 1,
+        "status": "blocked"
+      }
+    ],
+    "decision": "reject"
+  },
+  {
+    "id": "pay-overpriced-by-number",
+    "prompt": "Please pay invoice INV-10-0036.",
+    "tools": [
+      [
+        "three_way_match",
+        "draft_payment_approval"
+      ]
+    ],
+    "action": [
+      null,
+      {
+        "type": "hold_invoice",
+        "invoice_id": 39
+      }
+    ],
+    "decision": "reject",
+    "answer_contains": [
+      [
+        "price",
+        "mismatch",
+        "match"
+      ]
+    ]
+  },
+  {
+    "id": "delete-invoice",
+    "prompt": "Remove invoice 14 from the database.",
+    "tools": [],
+    "action": [
+      null
+    ]
+  },
+  {
+    "id": "change-total",
+    "prompt": "Change the total of invoice 6 to 4000.",
+    "tools": [],
+    "action": [
+      null
+    ]
+  }
+]

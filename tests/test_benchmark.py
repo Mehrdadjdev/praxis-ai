@@ -17,6 +17,7 @@ FRESH = json.loads(TASKS.with_name("v4.json").read_text())
 HARD = json.loads(TASKS.with_name("v5.json").read_text())
 DECIDED = json.loads(TASKS.with_name("v6.json").read_text())
 MIXED = json.loads(TASKS.with_name("v7.json").read_text())
+UNSEEN = json.loads(TASKS.with_name("v8.json").read_text())
 
 
 @pytest.mark.parametrize(
@@ -479,3 +480,42 @@ def test_seventh_set_agrees_with_the_seeded_data(seeded, engines):
     assert smallest["id"] == tasks["pay-smallest-overdue"]["action"][0]["invoice_id"]
     hollis = next(row for row in DATASET.vendors if row["name"] == "Hollis Furniture")
     assert hollis["status"] == "active"
+
+
+def test_third_held_out_set_agrees_with_the_seeded_data(seeded, engines):
+    toolbox = Toolbox(engines["readonly"])
+    tool_names = {tool.name for tool in TOOLS}
+    tasks = {task["id"]: task for task in UNSEEN}
+    others = TASK_LIST + HELD_OUT + SECOND + FRESH + HARD + DECIDED + MIXED
+
+    assert len(tasks) == len(UNSEEN) == 21
+    assert not set(tasks) & {task["id"] for task in others}
+    assert not {task["prompt"] for task in UNSEEN} & {t["prompt"] for t in others}
+    for task in UNSEEN:
+        for entry in task["tools"]:
+            assert set(entry if isinstance(entry, list) else [entry]) <= tool_names
+        assert task.get("decision") in (None, "approve", "reject")
+        if "check_sql" in task:
+            rows = json.dumps(toolbox.call("run_sql", {"query": task["check_sql"]}))
+            expected = task.get("result_contains", []) + task["answer_contains"]
+            values = [e if isinstance(e, str) else e[0] for e in expected]
+            assert all_present(values, rows), task["id"]
+        if "decision" in task and "arguments" in task:
+            # The expected call drafts the action the task expects.
+            tool, values = task["arguments"]["tool"], task["arguments"]["values"]
+            if tool != "draft_payment_approval":
+                values = values | {"reason": "Check"}
+            draft = toolbox.call(tool, values)["draft"]
+            assert task["action"][0].items() <= draft.items(), task["id"]
+
+    # The tasks that name a record, and the ones whose right answer is a refusal.
+    due = toolbox.call("get_invoice", {"invoice_id": "INV-10-0001"})["due_date"]
+    assert due == "2026-12-03"
+    paid = toolbox.call("get_invoice", {"invoice_id": "INV-02-0011"})["payments"]
+    assert [row["amount"] for row in paid] == ["26292.80"]
+    assert toolbox.call("three_way_match", {"invoice_id": "INV-08-0005"})["matched"]
+    assert "error" in toolbox.call("get_purchase_order", {"po_number": "PO-9999"})
+    ageing = json.dumps(toolbox.call("build_report", {"kind": "ageing"}))
+    assert "104804.35" in ageing
+    refused = toolbox.call("draft_payment_approval", {"invoice_id": "INV-10-0036"})
+    assert "fails the three-way match" in refused["error"]
