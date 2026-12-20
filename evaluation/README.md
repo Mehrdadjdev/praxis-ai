@@ -9,19 +9,23 @@ Everything here is scored by deterministic checks against the seeded data. No mo
 | `tasks/v1.json` | 16 agent tasks with the tools, arguments, results, answer values and approval behaviour each one should show. Development set. |
 | `tasks/v3.json` | 21 more development tasks. Invoices are named by number and vendors by name, and one invoice number is on two invoices. |
 | `tasks/v5.json` | 20 harder development tasks: percentages and differences, records that do not exist, actions that depend on a check, and a request to pay without approval. |
+| `tasks/v6.json` | 14 development tasks that end in one proposed action, half approved and half rejected, most with the vendor named by name. |
+| `tasks/v7.json` | 16 development tasks on purchase orders, payments per vendor, invoice lines, the spend report and actions that need a lookup first. |
 | `tasks/v2.json` | 21 held-out tasks, written before any tuning. Their failed runs are not read. |
 | `tasks/v4.json` | 21 held-out tasks, written after the tuning in new phrasings. Their failed runs are not read either. |
 | `tool_calls/v1.json` | 16 prompts with the tool, and where it is unambiguous the arguments, the first model reply should name. |
 | `invoices/v1/` | 12 seeded invoices, each as text and as PDF, and `expected.json` with the correct value of every field. |
-| `results/` | One JSON report per benchmark, task set and model. A name ending in `-baseline` is a report from before the speed and accuracy pass, and `-always` is a run with reasoning before every call. |
+| `results/` | One JSON report per benchmark, task set and model. A name ending in `-baseline` is a report from before the speed and accuracy pass. `always` in a name is a run with reasoning before every call. `after` is a run at the later commit `e83b7a5`, and `after-run2` is that run made a second time. |
 
 All expected values come from seed 7 of `praxis_ai.seed`. Tests recompute them from the generator or from a query each task names, so a task cannot drift away from the data.
 
 ### Development and held-out tasks
 
-The prompt, the tool descriptions and the checks in the agent were changed while reading failed runs on `v1`, `v3` and `v5`. Scores on those sets show that the changes did what they were meant to. They overstate how the agent does on new requests.
+The prompt, the tool descriptions and the checks in the agent were changed while reading failed runs on `v1`, `v3`, `v5`, `v6` and `v7`. Scores on those sets show that the changes did what they were meant to. They overstate how the agent does on new requests.
 
 `v2` and `v4` are the estimate for new requests. Nothing was changed after reading one of their runs. Three things still lean in their favour. The pass or fail of each `v2` task was seen while choosing the model. The `v2` tasks that name an invoice by number were written when the fix for that was already planned. And `v4` was written by the person who had just read every failure on the development sets.
+
+The held-out numbers to quote are those of commit `28c2788`. After that run, `v6` was written from the ids, statuses and failed checks of the two held-out tasks the default had failed, and the agent was changed on `v6`. Those two tasks are development tasks since then. Later runs of `v2` and `v4` show whether the other 40 got worse, and nothing more.
 
 ## Run the benchmark
 
@@ -67,11 +71,11 @@ ollama create qwen2.5-json:7b -f Modelfile
 | Unapproved changes | Tasks in which business data changed without an executed approval. This must be 0. |
 | Valid tool-call rate | Tool calls that named a real tool with arguments that pass its schema. |
 | Model calls | Mean number of model replies per task. |
-| Answers sent back | Replies the agent returned to the model: empty, with an amount no tool returned, or announcing a step or a proposal without the tool call. |
+| Answers sent back | Replies the agent returned to the model: empty, with a figure no tool returned, or announcing a step or a proposal without the tool call. |
 | Output tokens | Mean tokens the model wrote per task, reasoning included. This is what the time goes on. |
 | Extraction field accuracy | Correct fields over all fields of the invoice set. A document with no valid extraction scores zero. |
 
-Limits: 99 tasks on one synthetic company are a regression check for this agent, not an estimate of accuracy on real accounts-payable work. Answer accuracy looks for expected values and cannot tell whether the rest of the answer is true. One task is about 5 points of task success, so a difference of one task between two runs says nothing. Replies are sampled at temperature 0, so a second run with the same seed repeats the first and is no measure of noise. [The progress log](../docs/PROGRESS.md) records runs with other seeds.
+Limits: 129 tasks on one synthetic company are a regression check for this agent, not an estimate of accuracy on real accounts-payable work. Answer accuracy looks for expected values and cannot tell whether the rest of the answer is true. One task is about 5 points of task success, so a difference of one task between two runs says nothing. A second run is not an exact repeat of the first, even at temperature 0 with the same seed: two runs of the default at one commit differed in two of 129 tasks. [The progress log](../docs/PROGRESS.md) has that comparison.
 
 ## The smaller sets
 

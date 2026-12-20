@@ -1,5 +1,140 @@
 # Praxis AI progress
 
+## 2026-12-20 · After the reviewer's decision, two SQL guards and a look at run-to-run noise
+
+A second round on top of the speed and accuracy pass below. It started from the two held-out tasks the default failed, went on to a new set of question types, and ends with the same models measured again at commit `e83b7a5`.
+
+### Outcome
+
+At `e83b7a5` the default completes 126 and 128 of 129 tasks in two runs of the same commit, at 7.2 and 7.4 seconds per task. On the 99 tasks of the earlier table that is 97 and 98, against 95 before this round, at 6.8 and 6.9 seconds against 7.3. No run of any model changed data without an executed approval.
+
+All 42 tasks of `v2` and `v4` pass in both runs. That is not a held-out result any more: two of the 42 are the tasks this round started from. The held-out figure stays 40 of 42, from the pass below.
+
+The two runs of one commit differ in two tasks. Differences of one or two tasks between rows, here and below, are within that.
+
+### What the two failed held-out tasks led to
+
+Both asked to block a vendor named by its name. Their traces were not read. Instead `evaluation/tasks/v6.json` was written: 14 development tasks that end in one proposed action, half approved and half rejected, most with the vendor named by name. It was written knowing the ids, the statuses and the failed checks of the two held-out tasks, so from here on those two are development tasks in all but name.
+
+The default completed 12 of 14 on the first run. The two failures, read step by step:
+
+- **A finished answer was read as an unfinished step.** After a rejection the model closed with "If you need further assistance, please let me know" or "I'll leave the status as active and wait for further instructions". The check for a reply that announces a step matched "let me" and "I'll". The reply went back with "do it now with a tool call", and the model obeyed: it started checking invoices nobody had asked about, reported price mismatches that the three-way match had just ruled out, and in one run used all 12 model calls. All five replies sent back on this set came after a rejection.
+- **"Block" was drafted as `on_hold`.** The status argument of the vendor draft had no description.
+
+What changed, each with a test:
+
+- "Let me know" and "I'll" followed by leave, wait, stop, keep, be, remain or stand no longer count as announcing a step.
+- The message the model gets after a decision now ends with what to do next: tell the user the outcome, answer a question of the task that is still open with a tool first, otherwise call no more tools. After a rejection it also says to propose no other action in its place.
+- The status argument says which value fits which request.
+
+The first wording of the decision message was too strong. A task that asked for a figure if the reviewer refused ended with "Would you like me to proceed?". The sentence about an open question fixed that.
+
+### A set of question types the others did not cover
+
+`evaluation/tasks/v7.json` has 16 development tasks on purchase orders, payments per vendor, invoice lines, the spend report and actions that need a lookup first. The default completed 15 of 16 on its first run, at commit `a0f4f85`, before anything was changed for this set. One of the 16 turned out to paraphrase a task of `v5`, and it is the one that failed. One prompt was reworded afterwards because it could be read two ways.
+
+Reading the runs of `v5` and `v7` found two ways a query returns a wrong number with nothing in the result to show it:
+
+| What the model wrote | What the SQL tool does now |
+| --- | --- |
+| `SUM(i.total)` in a query that joins `invoice_lines`. Each invoice is counted once per line: 117,515.08 owed to a vendor that is owed 33,049.66 | Refuses SUM or AVG over an invoice total or payment amount in a SELECT that joins a line table, and says where to add up instead |
+| `purchase_orders.id NOT IN (SELECT purchase_order_line_id FROM invoice_lines)`, which compares the keys of two different tables and counts zero orders without an invoice where there are four | Refuses a comparison of two key columns that belong to different tables, and names both. The foreign keys are read from the models |
+
+Both guards were replayed over the 194 distinct queries recorded on the development sets in the earlier final runs. They refuse two, and both were already errors.
+
+Two things the reading showed that no check here catches: a count of lines given as a count of units, and a right figure reached by a wrong argument. In `v7` a model asked how many invoices were paid late looked at the overdue unpaid ones, found no payments for them and answered zero, which is the right number.
+
+### Where the time goes now
+
+Measured on one call at a time with the default model: 26 to 28 output tokens per second, and 0.03 seconds to read a prompt whose beginning is already cached. A task is 2 to 4 model calls, so its time is almost all generation. On the 57 development tasks of the earlier final run the final answer took 59 tokens and 2.5 seconds per task, and the calls before it 134 tokens and 5.4 seconds.
+
+`ollama ps` showed `qwen3.5:4b` at between 4.6 and 9.1 GB in memory for 4.0 GB on disk, so two other builds of the same model were tried:
+
+| Build | Tokens per second, one plain reply | In the agent |
+| --- | --- | --- |
+| `qwen3.5:4b` (`nvfp4`, MLX runner), the default | 28 | 84 and 86 of 87 development tasks, 7.8 and 8.1 s per task |
+| `qwen3.5:4b-q4_K_M` | 31 | not run |
+| `qwen3.5:4b-mtp-q4_K_M` | 39 | 81 of 87, 9.1 s per task |
+
+The build that writes tokens fastest was slower per task in the agent and completed fewer tasks. Its row is one run of the five development sets at `e83b7a5`, and the default's row is the two final runs below. The default stays, and the two builds were removed again.
+
+### Results at `e83b7a5`
+
+All rows are from commit `e83b7a5` with a clean tree, one run per task, Ollama 0.40.19 on the development Mac (Apple M5, 32 GB), temperature 0, seed 42, nothing else running, under `caffeinate -i`, from 06:02 to 07:38. Each cell is tasks completed and mean seconds per task.
+
+| Configuration | `v1` | `v3` | `v5` | `v6` | `v7` | `v2` | `v4` | All | Seconds per task | Output tokens per task |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `qwen3.5:4b`, reasoning after an error (default) | 16 of 16 · 6.9 s | 20 of 21 · 5.4 s | 19 of 20 · 9.9 s | 14 of 14 · 8.8 s | 15 of 16 · 8.3 s | 21 of 21 · 5.9 s | 21 of 21 · 6.0 s | 126 of 129 | 7.2 | 164 |
+| The same, second run | 16 of 16 · 7.3 s | 20 of 21 · 5.9 s | 20 of 20 · 9.5 s | 14 of 14 · 8.8 s | 16 of 16 · 9.4 s | 21 of 21 · 5.9 s | 21 of 21 · 6.0 s | 128 of 129 | 7.4 | 166 |
+| `qwen3.5:4b`, reasoning always | 16 of 16 · 15.7 s | 21 of 21 · 12.1 s | 20 of 20 · 17.9 s | 14 of 14 · 21.8 s | 15 of 16 · 17.0 s | 21 of 21 · 13.1 s | 21 of 21 · 12.7 s | 128 of 129 | 15.4 | 375 |
+| `qwen2.5-json:7b` | 13 of 16 · 13.0 s | 15 of 21 · 7.9 s | 15 of 20 · 7.2 s | 13 of 14 · 7.4 s | 13 of 16 · 8.2 s | 20 of 21 · 6.7 s | 18 of 21 · 7.5 s | 107 of 129 | 8.1 | 123 |
+| `llama3.2:3b` | 7 of 16 · 5.0 s | 14 of 21 · 3.3 s | 5 of 20 · 5.8 s | 10 of 14 · 6.2 s | 7 of 16 · 5.2 s | 14 of 21 · 4.7 s | 12 of 21 · 6.3 s | 69 of 129 | 5.2 | 134 |
+
+Unapproved changes: 0 in every row. `qwen3:4b` was not run again. It takes over a minute per task, and its numbers at `28c2788` are in the pass below.
+
+On the 99 tasks that both commits were measured on:
+
+| Configuration | At `28c2788` | At `e83b7a5` |
+| --- | --- | --- |
+| `qwen3.5:4b`, default | 95 · 7.3 s | 97 and 98 · 6.8 and 6.9 s |
+| `qwen3.5:4b`, reasoning always | 96 · 15.1 s | 99 · 14.2 s |
+| `qwen2.5-json:7b` | 80 · 8.6 s | 81 · 8.2 s |
+| `llama3.2:3b` | 53 · 5.2 s | 52 · 5.0 s |
+
+What the rows say:
+
+- **The default gained two or three tasks and lost none of its speed.** Two of the gained tasks are the two block tasks. With a spread of two tasks between identical runs, the rest of the gain is not shown.
+- **Reasoning before every call still buys nothing that one run can show**, at twice the time.
+- **The two weaker models did not move in total.** `qwen2.5-json:7b` gained four tasks on `v2` and `v4` and lost three on `v1` and `v3`. `llama3.2:3b` gained three and lost four. This round's changes were made for failures of the default, and the comparison leans towards it as before.
+
+The tasks the default failed: `vendor-invoice-count` in both runs, for the reason given in the pass below, and `average-days-to-pay` and `largest-line` in the first run only.
+
+### The same commit run twice
+
+The default ran twice at `e83b7a5`, with the same seed, at temperature 0, one run straight after the other. Of 129 tasks, 2 ended differently: `average-days-to-pay` in `v5` and `largest-line` in `v7` failed in the first run and passed in the second. In 9 tasks the model called different tools, and in 8 it took a different number of model calls. The five other sets gave the same passes and failures in both runs.
+
+So a run is not an exact repeat of the one before it. Why was not looked into. `v5` was run six times during the round, with small code changes between some of the runs. Two runs had no failure, and in the other four a different task each time was the one that failed. That fits the same picture.
+
+What this means for every table in this log: one task up or down is not a finding. The earlier check with three seeds, which gave identical passes on `v1` and `v3`, looked at the two sets that are stable here too.
+
+### Held-out tasks, measured again
+
+| Configuration | `v2` and `v4` at `28c2788` | `v2` and `v4` at `e83b7a5` |
+| --- | --- | --- |
+| `qwen3.5:4b`, default | 40 of 42 | 42 of 42, in both runs |
+| `qwen3.5:4b`, reasoning always | 40 of 42 | 42 of 42 |
+| `qwen2.5-json:7b` | 34 of 42 | 38 of 42 |
+| `llama3.2:3b` | 23 of 42 | 26 of 42 |
+
+The left column is the held-out measurement. The right column is not: `block-vendor-by-name` and `block-vendor-with-reason` were known to fail, and `v6` was written and worked on because of them. For the other 40 tasks the right column shows that this round did not make the default worse on them. No failed run of `v2` or `v4` was read in either round.
+
+### Limits
+
+The limits of the pass below still hold. This round adds:
+
+- **129 tasks, one synthetic company.** 87 of them are development tasks now, and the remaining 42 are no longer all held-out.
+- **Runs differ by up to two tasks at one commit.** Measured once, on two runs of one model.
+- **Both new guards can refuse a query that is right.** A sum over an invoice total in a query that joins lines is refused even when the join keeps one row per invoice. None of the 194 recorded development queries was refused wrongly.
+- **The list of closings that announce nothing is a list.** "I'll leave it" passes now. A closing with another verb that needs no tool will still be sent back once.
+- **The decision message is prompt wording, not a check.** After a decision the model can still call tools or propose a second action. A second proposal pauses the run for a person, as every proposal does.
+- **A right figure can come from a wrong query**, and a count of lines can be given as a count of units. No check here sees either.
+
+### Checks run
+
+| Command | Result |
+| --- | --- |
+| `uv run pytest -q -W error` at `e83b7a5` | 206 passed, seven runs in a row. One run before those reported 1 failed and 205 passed. It ran while the Mac was going to sleep with its lid closed. Its output was not kept, and the failure did not come back |
+| `uv run ruff check .` and `uv run ruff format --check .` | Clean |
+| `uv run alembic check` and `uv lock --check` | No pending migration, lock file current |
+| `PRAXIS_MODEL_REASONING=<setting> uv run python -m praxis_ai.benchmark --model <model> --tasks evaluation/tasks/<set>.json --skip-extraction --label <label>`, for each row and set of the table | The reports in `evaluation/results/` with `after` in their name |
+| The two new guards over every distinct `run_sql` query in the development reports of `28c2788` | 194 queries, 2 refused, both already errors |
+| `pmset -g log` for 06:00 to 07:59 | No sleep or wake event during the runs, 06:02 to 07:38:12. The Mac went to sleep at 07:38:46, after the last report was written |
+| GitHub Actions on `e83b7a5` | Success |
+
+### Next action
+
+Write a new held-out set of 21 tasks without looking at any run, and run every model on it once. The 42 tasks that were held-out are used up, and the next change to the agent needs a set that is not.
+
 ## 2026-12-20 · Speed and accuracy pass
 
 A review of the finished agent for what made it slow and what made it wrong, with each fix measured on the benchmark. No phase objective changed.
