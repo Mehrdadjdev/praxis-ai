@@ -392,16 +392,28 @@ class Agent:
                             connection, state["run_id"], number, result
                         )
                         result = result | {"approval_id": approval_id}
+            # A model can get stuck sending one call. Say so. The key keeps its
+            # old name so that a run paused before this change still resumes.
+            earlier = (state.get("failed_calls", []) + failed).count(signature)
             if "error" in result:
-                earlier = (state.get("failed_calls", []) + failed).count(signature)
                 if earlier:
-                    # A model can get stuck sending one failing call. Say so.
                     result = {
                         "error": f"{result['error']} You sent exactly this call "
                         "before and it failed the same way. Change it, or answer "
                         "with what you have."
                     }
                 repeats = max(repeats, earlier)
+                failed.append(signature)
+            elif "draft" not in result:
+                # The same call with the same result again tells it nothing new.
+                # After an approved action the result differs and this is skipped.
+                same = json.dumps(result)
+                if earlier and any(
+                    m["role"] == "tool" and m["content"] in (same, _repeated(result))
+                    for m in state["messages"] + messages
+                ):
+                    result = json.loads(_repeated(result))
+                    repeats = max(repeats, earlier)
                 failed.append(signature)
             self._record(state, number, "tool", name, arguments, result)
             messages.append(
@@ -414,7 +426,7 @@ class Agent:
             messages.append(
                 {
                     "role": "user",
-                    "content": f"{CHECK} You keep sending a call that fails. Stop "
+                    "content": f"{CHECK} You keep sending the same call. Stop "
                     "calling tools. Answer now with what the tools have returned, "
                     "and say plainly what you could not find out.",
                 }
@@ -657,6 +669,15 @@ def _calls_in_text(content: str, tools: set[str]) -> list[dict]:
                 calls.append({"name": value["name"], "arguments": arguments})
         position = content.find("{", end)
     return calls
+
+
+def _repeated(result: dict) -> str:
+    """A tool result marked as one the model has already had."""
+    note = (
+        "You sent exactly this call before and got exactly this result. Use it, "
+        "or answer with what you have."
+    )
+    return json.dumps(result | {"repeated": note})
 
 
 def _announces_a_step(content: str) -> bool:

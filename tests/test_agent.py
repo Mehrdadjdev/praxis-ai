@@ -91,9 +91,11 @@ def test_the_model_sees_each_tool_result_before_its_next_step(make_agent):
 
 
 def test_a_looping_run_stops_at_the_budget(make_agent):
-    agent = make_agent([tool_call("get_invoice", invoice_id=1)] * 20, max_model_calls=4)
+    # A different invoice each time: the same call again would be stopped sooner.
+    calls = [tool_call("get_invoice", invoice_id=number) for number in range(1, 21)]
+    agent = make_agent(calls, max_model_calls=4)
 
-    run = agent.start("Look at invoice 1 forever.")
+    run = agent.start("Look at invoices 1, 2, 3 and 4, and then at all the others.")
 
     assert run["status"] == "budget_exhausted"
     assert run["answer"] is None
@@ -387,6 +389,40 @@ def test_a_written_tool_call_is_run_even_when_quoted_sql_breaks_its_json(make_ag
 
     assert kinds(run) == ["model", "run_sql", "model"]
     assert run["steps"][1]["result"]["rows"] == [[19]]
+
+
+def test_a_model_repeating_a_call_that_finds_nothing_is_stopped_too(make_agent):
+    empty = tool_call("run_sql", query="SELECT id FROM vendors WHERE id = 99")
+    agent = make_agent([empty, empty, empty, empty, "There is no such vendor."])
+
+    run = agent.start("Is there a vendor 99?")
+
+    results = [step["result"] for step in run["steps"] if step["kind"] == "tool"]
+    assert "repeated" not in results[0]
+    assert all("got exactly this result" in r["repeated"] for r in results[1:])
+    # Three of the same in a row: the tools are taken away and it answers.
+    assert len(results) == 3
+    assert agent.model.calls[-1]["tools"] is None
+    assert run["answer"] == "There is no such vendor."
+
+
+def test_the_same_lookup_after_an_approved_action_is_not_a_repeat(make_agent):
+    agent = make_agent(
+        [
+            tool_call("get_invoice", invoice_id=5),
+            tool_call("draft_payment_approval", invoice_id=5),
+            tool_call("get_invoice", invoice_id=5),
+            "Invoice 5 is paid.",
+        ]
+    )
+    run = agent.start("Pay invoice 5.")
+    run = agent.decide(
+        run["approvals"][0]["id"], Decision(decision="approve", reviewer="dana")
+    )
+
+    after = [s["result"] for s in run["steps"] if s["name"] == "get_invoice"][-1]
+    assert after["status"] == "paid"
+    assert "repeated" not in after
 
 
 def test_a_model_stuck_on_one_failing_call_loses_its_tools_and_must_answer(
