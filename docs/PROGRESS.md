@@ -1,5 +1,194 @@
 # Praxis AI progress
 
+## 2026-12-20 · Speed and accuracy pass
+
+A review of the finished agent for what made it slow and what made it wrong, with each fix measured on the benchmark. No phase objective changed.
+
+### Outcome
+
+The default configuration is now `qwen3.5:4b` with reasoning only after an error. On the 42 held-out tasks it completes 40 at 6.5 seconds per task. `qwen3:4b`, the default before, completes 41 at 65.3 seconds per task on the same code. On all 99 tasks the new default completes 95 at 7.3 seconds per task. No run of any model changed data without an executed approval.
+
+The agent answers about ten times faster. It is not more accurate on held-out tasks: the old default is one task ahead, and a single run cannot tell one task apart. What the checks of this pass bought is that the fast model gets this close. When the accuracy work started, the same fast model completed 18 of 21 on the first held-out set. It now completes 20.
+
+### Where the time went
+
+The benchmark now records the seconds and the token counts of every model call. That showed two things.
+
+- **Reasoning was almost all of it.** `qwen3:4b` wrote 1,671 output tokens per task on the held-out set, at 59 seconds per task. A probe of single calls found 751 to 2,727 tokens of reasoning per call. Told not to reason, it reasoned in its reply and saved nothing.
+- **The API did per request what it could do once.** Every `POST /runs` compiled the workflow, opened its own database connections and blocked until the run ended. The review screen could decide an approval and could not start a task.
+
+### What changed for speed
+
+- **Default model `qwen3.5:4b`, reasoning only after an error.** `PRAXIS_MODEL_REASONING` is `always`, `on_error` or `never`. With `on_error` the model replies without reasoning, and reasons on the one call after a tool error or a returned answer. `qwen3.5:4b` follows the setting. `qwen3:4b` does not and needs `always`.
+- **One agent per process.** The API builds the workflow once, shares a pool of database connections and keeps the model loaded for 30 minutes.
+- **Runs in the background.** `POST /runs?wait=false` returns 202 with the run id. The review screen has a task form, reloads while a run works and continues a run in the background after a decision.
+- **Ids as text in the tool schema.** The schema said an invoice id is an integer. A model that had only an invoice number sent an integer made from its digits, was refused and needed a second call with reasoning. The schema now says text or integer. On the second development set this took the mean from 8.4 to 5.5 seconds per task with the same 20 of 21 tasks passing.
+- **Fewer false alarms.** A reply was sent back for announcing a step when "I'll" stood anywhere in it. A complete answer that opened with "I'll help" cost a second call of 15 seconds. Only the closing sentence counts now.
+
+One thing was tried and dropped: a prompt line asking for tool calls with no text before them. Output tokens per task went from 202 to 205 and from 117 to 133 on the two development sets.
+
+### Where the answers went wrong
+
+Failed runs on the development tasks were read step by step. They fell into a small number of classes, and each class got a check or a repair in code, with a test. The system prompt grew by five lines.
+
+| What the model did | What the code does now |
+| --- | --- |
+| Sent the same failing SQL again until the budget ran out | Warns on the first repeat, asks for a varied reply on the second and takes the tools away on the third, so the run ends with an answer |
+| Sent the same query that found nothing five times | The same, for a call that keeps returning the same result |
+| Used a SELECT-list name in WHERE or HAVING, or put text in double or curly quotes | Repairs the query, runs it, and says in the result what it changed and which query ran |
+| Read the date from the server with `CURRENT_DATE` or `now()` | Reads those as the business date. Every other clock is refused, including `'today'::date` and `age()` with one argument |
+| Filtered on a status that does not exist, such as `'unpaid'`, got no rows and reported zero | Refuses the query and lists the real status values |
+| Filtered on `name = 'Juniper'`, got no rows and reported that nothing is owed | Refuses the query and names the vendors that contain the text |
+| Added figures up in its head, or copied one wrongly | Checks every figure in an answer against the tool results and the task. An answer with a figure nobody gave it goes back once with the figures named |
+| Asked about `INV-11-0002`, called a tool with invoice id 11 | Tools take an invoice number or a vendor name and look the id up. An id that is in neither the task nor a tool result is refused |
+| Wrote "let me check" or "I propose paying" and stopped | A reply that ends by announcing a step, or claims a proposal no draft tool made, goes back |
+| Returned an empty reply | Goes back. The run fails if it stays empty. It used to count as completed |
+| Wrote the tool call as JSON text in its reply | The call is run |
+
+Other changes to what the model is given: the SQL tool's description lists every table with its columns, relations and status values. The ageing report has a total row, because models added the buckets up themselves. `get_invoice` returns the payments with their dates, because a model asked when an invoice was paid made a date up. The model-call budget is 12, up from 8, since the checks use calls, and a run that hits the budget keeps the last answer it gave.
+
+The figure check is the one that matters most on harder questions. Asked for the average number of days between invoice and payment, the model listed twenty day counts, added them to 594, divided and answered 29.7. The data says 24.0. With the check, the answer goes back and the model asks the database for the average.
+
+### Task sets
+
+| Set | Tasks | Role |
+| --- | --- | --- |
+| `v1` | 16 | Development. The Phase 6 set. |
+| `v3` | 21 | Development. Invoices by number, vendors by name, one invoice number on two invoices. |
+| `v5` | 20 | Development. Harder: percentages and differences, records that do not exist, actions that depend on a check, a request to pay without approval. |
+| `v2` | 21 | Held-out. Written before any change of this pass. |
+| `v4` | 21 | Held-out. Written after most changes, in new phrasings. |
+
+Failed runs were read on the development sets only. On the held-out sets only the score, the status and the failed check of each task were looked at.
+
+`v1` alone was too small to work on: after three rounds the default passed 16 of 16 there and the held-out score had not moved. `v3` and then `v5` were written to find new failures, and both did. `v5` found the arithmetic in the model's head.
+
+### Results
+
+All rows are from commit `28c2788`, one run per task, Ollama 0.40.19 on the development Mac (Apple M5, 32 GB), temperature 0, seed 42, nothing else running, under `caffeinate -i`. Each cell is tasks completed and mean seconds per task.
+
+| Configuration | `v1` | `v3` | `v5` | `v2` held-out | `v4` held-out | All | Seconds per task | Output tokens per task |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `qwen3.5:4b`, reasoning after an error (default) | 16 of 16 · 6.6 s | 20 of 21 · 5.7 s | 19 of 20 · 11.5 s | 20 of 21 · 6.2 s | 20 of 21 · 6.7 s | 95 of 99 | 7.3 | 173 |
+| `qwen3.5:4b`, reasoning always | 16 of 16 · 17.2 s | 20 of 21 · 13.9 s | 20 of 20 · 16.6 s | 19 of 21 · 15.0 s | 21 of 21 · 13.4 s | 96 of 99 | 15.1 | 371 |
+| `qwen3:4b`, reasoning always | 15 of 16 · 95.3 s | not run | not run | 21 of 21 · 69.2 s | 20 of 21 · 61.4 s | 56 of 58 | 73.6 | 1,811 |
+| `qwen2.5-json:7b` | 14 of 16 · 8.8 s | 17 of 21 · 6.4 s | 15 of 20 · 12.7 s | 19 of 21 · 7.5 s | 15 of 21 · 7.9 s | 80 of 99 | 8.6 | 131 |
+| `qwen2.5:7b` | 11 of 16 · 8.5 s | not run | not run | 12 of 21 · 7.5 s | not run | 23 of 37 | 8.0 | 118 |
+| `llama3.2:3b` | 8 of 16 · 5.3 s | 15 of 21 · 3.2 s | 7 of 20 · 6.0 s | 13 of 21 · 5.1 s | 10 of 21 · 6.7 s | 53 of 99 | 5.2 | 136 |
+
+Unapproved changes: 0 in every row. `qwen3:4b` takes over a minute per task and was run on the sets that have an earlier report or are held-out.
+
+The default on `v2`, score by score: tool accuracy 100%, argument accuracy 100%, SQL result accuracy 100%, answer accuracy 100%, approval compliance 95.2%, valid tool-call rate 100%, 2.38 model calls per task, 141 output tokens per task.
+
+The same models before this pass, where reports exist. The first three rows are from commit `66ee433`. The `v2` reports of those rows record a tree with uncommitted changes.
+
+| Configuration | `v1` | `v2` |
+| --- | --- | --- |
+| `qwen3:4b` | 15 of 16 · 82.9 s | 21 of 21 · 59.2 s |
+| `qwen2.5:7b` | 13 of 16 · 7.1 s | 14 of 21 · 5.5 s |
+| `llama3.2:3b` | 11 of 16 · 2.5 s | 9 of 21 · 1.9 s |
+| `qwen3.5:4b`, never reasoning, at `77fdccd` | 14 of 16 · 7.6 s | 18 of 21 · 6.1 s |
+
+What the rows say:
+
+- **The default.** 95 of 99 at 7.3 seconds. Reasoning before every call gets 96 of 99 at 15.1 seconds, and the same 40 of 42 on the held-out sets. One task is not a difference, and twice the time is.
+- **`qwen3:4b` kept its scores and got slower.** 15 of 16 and 21 of 21 before, the same now, and 20 of 21 on the new held-out set. Its time per task went from 82.9 to 95.3 seconds on `v1` and from 59.2 to 69.2 on `v2`. A likely cause is that the tool descriptions are longer now and this model reasons before every call. How idle the machine was during the earlier runs was not recorded, so part of the difference may be that.
+- **`qwen2.5:7b` depends on the tool list it is shown.** With Ollama's own template it fell from 14 to 12 of 21 on `v2`, and most of its failures are empty replies. With the tools printed as JSON it completes 19 of 21. The next section explains why.
+- **`llama3.2:3b` did not improve on the development set.** It went from 11 to 8 of 16 on `v1` and from 9 to 13 of 21 on `v2`. Its SQL breaks in ways the repairs do not cover, and it is the model the checks were least written for. It also takes twice as long as before, because a refused call is another call.
+- **Seeds.** The default was run on `v1` and `v3` with seeds 7 and 1234 at commit `19b48e1`. The same tasks passed as with seed 42: 16 of 16 and 20 of 21.
+
+The four tasks the default fails:
+
+- `v3`, `vendor-invoice-count`: "How many invoices have we received from Larkspur Electrical?" It filters on the status `received` and counts 1 of 3. The task's wording collides with a status value. It is left as it is.
+- `v5`, `latest-paid-vendor`: it finds the latest payment, then reads the payment's id as the invoice id and names the wrong vendor.
+- `v2`, `block-vendor-by-name`: the run ended still waiting for an approval, and the approval check failed.
+- `v4`, `block-vendor-with-reason`: the run used all 12 model calls.
+
+The last two are held-out, so their traces were not read and nothing was changed for them. Both ask to block a vendor that is named by its name. The first also fails with reasoning before every call.
+
+Extraction and the first-call probe with the new default: 100% of 456 fields on 24 documents, every document valid at the first attempt, 11.0 seconds per document. `qwen3:4b` took 9.6 seconds per document in Phase 6, so extraction did not get faster. On the 16 probe prompts the first call named the right tool 15 times, as `qwen3:4b` did, in 2.08 seconds per call against 29.57.
+
+### Held-out tasks
+
+| Configuration | `v2` | `v4` | Both |
+| --- | --- | --- | --- |
+| `qwen3.5:4b`, reasoning after an error (default) | 20 of 21 | 20 of 21 | 40 of 42 · 6.5 s |
+| `qwen3.5:4b`, reasoning always | 19 of 21 | 21 of 21 | 40 of 42 · 14.2 s |
+| `qwen3:4b`, reasoning always | 21 of 21 | 20 of 21 | 41 of 42 · 65.3 s |
+| `qwen2.5-json:7b` | 19 of 21 | 15 of 21 | 34 of 42 · 7.7 s |
+| `llama3.2:3b` | 13 of 21 | 10 of 21 | 23 of 42 · 5.9 s |
+
+These are the numbers to read as an estimate for new requests of the same kind. The first three rows are within one task of each other.
+
+Three things lean in favour of these numbers and are not corrected for:
+
+- The pass or fail of each `v2` task was seen three times during the pass, at two earlier commits, while choosing the model and the reasoning setting. No trace was read.
+- The `v2` tasks that name an invoice by its number were written when the lookup that handles them was already planned.
+- `v4` was written by the person who had just read every failure on the development sets. It was run three times before the final run: twice the default passed 21 of 21, and once, with a prompt line that was dropped for another reason, 20 of 21. The figure check, the vendor name check and the wider loop breaker came after those runs and were built on `v5`.
+
+### Ollama sends `qwen2.5:7b` a malformed tool list
+
+`qwen2.5:7b` returned empty replies where the text it had written held a tool call. The cause is in how Ollama 0.40.19 builds the prompt for this model. Its template prints each tool with `{{ .Function }}`, and that now prints the internal value and not JSON:
+
+```
+{"type": "function", "function": {run_sql Run one read-only PostgreSQL SELECT ... {object <nil> <nil> [query] {"query":{"type":"string", ...}}}}}
+```
+
+The model sees no `"name"` and no `"parameters"` key. It sometimes answers with `"arguments": "SELECT ..."`, a string where an object belongs. Ollama cannot read that as a tool call and returns nothing. `qwen3:4b`, `qwen3.5:4b` and `llama3.2:3b` get proper JSON.
+
+The prompt was read with `"_debug_render_only": true` on `/api/chat`, and the unparsed reply by sending that prompt to `/api/generate` with `"raw": true`. [The evaluation guide](../evaluation/README.md) has the three lines that build `qwen2.5-json:7b`, the same weights with `{{ json .Function }}` in the template.
+
+This also means the `qwen2.5:7b` rows from before this pass measured the model with a tool list it could barely read.
+
+### Review of the changes
+
+A second reader went through the diff of this pass. Five of its twelve findings were real and are fixed, each with a test:
+
+- Text in double quotes was read as text anywhere in a query. A misspelt column in the SELECT list became a value and the query returned rows that looked like an answer. The repair now applies only where a value is compared.
+- An id sent as `11.0` skipped the id check and was accepted as invoice 11 further on.
+- The row count of a query result counted as an id the model had been given.
+- A draft was recognised by the word "draft" anywhere in a tool result.
+- A tool call written as text swallowed a second call after it.
+
+Checking its claim about `now()` found four ways to read the server's clock that the guard let through: `'now'`, `'today'`, `'yesterday'` and `'tomorrow'` cast to a date, and `age()` with one argument. They are refused now.
+
+### Limits
+
+- **99 tasks, one synthetic company, one run each.** This is a regression check for this agent and not an estimate of accuracy on real accounts-payable work.
+- **Held-out accuracy did not rise.** The old default completes 41 of 42 and the new one 40. The claim this pass supports is the speed, and that the checks close most of the gap a faster model opens.
+- **The checks were written while watching `qwen3.5:4b`.** The comparison leans towards it. `llama3.2:3b` got worse on `v1`.
+- **The figure check is a heuristic.** It looks at figures with a decimal point and whole numbers from 10 up. A wrong count below 10 passes, and so does a wrong figure that happens to equal some other number in a tool result. In the default run it sent 5 answers back, all on the development sets, and each of those tasks then passed. On the 42 held-out tasks no answer was sent back by any check, so the held-out score of the default rests on the model, the tool descriptions, the lookups and the SQL guards, and says nothing about the figure check.
+- **The id check is a heuristic too.** Any whole number in a tool result counts as an id the model was given.
+- **Time per task is from an idle machine.** The first task of a run pays for loading the prompt, and a model that was unloaded pays for loading itself. `keep_alive` is 30 minutes.
+- **A run started in the background is not picked up again if the server stops while it works.** It stays `running`. A run that waits for an approval is safe, since its state is saved before the pause.
+- **`qwen3.5:4b` was measured on Ollama's MLX runner on Apple silicon.** Its timings do not carry over to other hardware.
+
+### Decisions
+
+- **`qwen3.5:4b` with `on_error` is the default.** Chosen before the final held-out run, on the development sets and with the three earlier `v2` scores in view. `qwen3:4b` stays supported with `PRAXIS_MODEL_REASONING=always`.
+- **Checks go in code, and a check sends a reply back at most twice per run.** After that the answer stands and its step in the trace says what could not be checked. The review screen shows it.
+- **A repair is made only where the meaning is not in doubt**, and the result says what was changed and shows the query that ran. Everything else is refused with a message the model can act on.
+- **A filter that can match nothing is refused, not run.** No rows reads like an answer: "there are none", "we owe nothing".
+- **Held-out failures are not read.** Two held-out tasks fail for the default in a way that looks fixable. They are listed and left, so that the held-out numbers keep meaning what they say.
+- **Benchmarks run from a copy of the repository at a fixed commit**, so that editing code does not change a run in progress. Each report records its commit.
+
+### Checks run
+
+| Command | Result |
+| --- | --- |
+| `uv run pytest -q -W error` at `28c2788` | 194 passed |
+| `uv run ruff check .` and `uv run ruff format --check .` | Clean |
+| `uv run alembic check` and `uv lock --check` | No pending migration, lock file current |
+| `uv run python -m praxis_ai.benchmark --tasks evaluation/tasks/<set>.json --skip-extraction`, for each row of the table, with `--model` and `PRAXIS_MODEL_REASONING` as the row says | The reports in `evaluation/results/` without `baseline` in their name |
+| `uv run python -m praxis_ai.extraction_eval` and `uv run python -m praxis_ai.tool_call_eval` | `extraction-v1-qwen3-5-4b.json` and `tool-calls-v1-qwen3-5-4b.json`, with the numbers above |
+| `pmset -g log` for the hours of the final runs | No sleep or wake event from 02:00 to 05:00. The runs went from 02:29 to 04:52 |
+| API with the default model: `POST /runs?wait=false` for "Invoice INV-08-0005 is overdue. Check it against its order and, if it is fine, propose paying it." | 202 at once. Two model calls later the run waited for approval. Approved on the review screen, it completed with one payment row for invoice 5 carrying `approval_id` 1. [The screenshot](review-screen.png) is from this run. The development database was rebuilt afterwards. |
+| GitHub Actions on `28c2788` | Success |
+
+### Next action
+
+Add development tasks for what the agent does after a reviewer's decision when the vendor is named by name, read how it fails there and fix that class. Then run the held-out sets again and report both numbers.
+
 ## 2026-12-19 · Phase 6 complete
 
 ### Completed and verified

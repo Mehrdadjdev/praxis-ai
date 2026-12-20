@@ -46,6 +46,6 @@ The estimates total 20 to 25 hours.
 
 ## Release status
 
-All six phases are complete.
+All six phases are complete. A speed and accuracy pass followed, with no change to the phase objectives.
 
 See [the progress log](PROGRESS.md) for verified milestones and the current next step.

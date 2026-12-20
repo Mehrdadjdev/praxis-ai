@@ -13,7 +13,7 @@ Everything here is scored by deterministic checks against the seeded data. No mo
 | `tasks/v4.json` | 21 held-out tasks, written after the tuning in new phrasings. Their failed runs are not read either. |
 | `tool_calls/v1.json` | 16 prompts with the tool, and where it is unambiguous the arguments, the first model reply should name. |
 | `invoices/v1/` | 12 seeded invoices, each as text and as PDF, and `expected.json` with the correct value of every field. |
-| `results/` | One JSON report per benchmark, task set and model. |
+| `results/` | One JSON report per benchmark, task set and model. A name ending in `-baseline` is a report from before the speed and accuracy pass, and `-always` is a run with reasoning before every call. |
 
 All expected values come from seed 7 of `praxis_ai.seed`. Tests recompute them from the generator or from a query each task names, so a task cannot drift away from the data.
 

@@ -1,0 +1,21 @@
+{
+  "dataset": "evaluation/tool_calls/v1.json",
+  "model": "qwen3.5:4b",
+  "cases": 16,
+  "valid_call_rate": 1.0,
+  "tool_accuracy": 0.9375,
+  "argument_accuracy": 0.9231,
+  "mean_seconds_per_call": 2.08,
+  "misses": [
+    {
+      "prompt": "Block vendor 4 because it sent duplicate invoices.",
+      "expected": [
+        "draft_vendor_status_change"
+      ],
+      "got": "run_sql",
+      "arguments": {
+        "query": "SELECT i.id, i.invoice_number, v.name \nFROM invoices i \nJOIN vendors v ON i.vendor_id = v.id \nWHERE v.id = 4 \nORDER BY i.id;"
+      }
+    }
+  ]
+}
