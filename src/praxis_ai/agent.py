@@ -73,7 +73,8 @@ Work in steps. Call a tool, read its result, then decide the next step.
 - An action is proposed only by calling its draft tool. Writing "I propose" in
   your answer proposes nothing.
 - If a tool returns an error, read it, correct the call and try again.
-- When you have what you need, answer in a few plain sentences, without a tool call.
+- When you have what you need, answer without a tool call: one or two plain
+  sentences, or the list that was asked for, and nothing else.
 """
 
 
