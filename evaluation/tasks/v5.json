@@ -1,0 +1,342 @@
+[
+ {
+  "id": "unpaid-share",
+  "prompt": "What percentage of our invoices, by count, is still unpaid? Round to one decimal.",
+  "tools": [
+   "run_sql"
+  ],
+  "answer_contains": [
+   "48.7"
+  ],
+  "check_sql": "SELECT round(100.0 * count(*) FILTER (WHERE status != 'paid') / count(*), 1) FROM invoices"
+ },
+ {
+  "id": "invoiced-difference",
+  "prompt": "How much more has Fennick Hardware invoiced us than Hollis Furniture?",
+  "tools": [
+   "run_sql"
+  ],
+  "answer_contains": [
+   "61307.39"
+  ],
+  "check_sql": "SELECT sum(i.total) FILTER (WHERE v.name = 'Fennick Hardware') - sum(i.total) FILTER (WHERE v.name = 'Hollis Furniture') FROM invoices i JOIN vendors v ON v.id = i.vendor_id"
+ },
+ {
+  "id": "more-unpaid",
+  "prompt": "Who has more unpaid invoices, Juniper Facilities or Kestrel Packaging, and how many does each have?",
+  "tools": [
+   "run_sql"
+  ],
+  "answer_contains": [
+   "Juniper Facilities",
+   [
+    "4",
+    "four"
+   ],
+   [
+    "3",
+    "three"
+   ]
+  ],
+  "check_sql": "SELECT v.name, count(*) FROM invoices i JOIN vendors v ON v.id = i.vendor_id WHERE i.status != 'paid' AND v.name IN ('Juniper Facilities', 'Kestrel Packaging') GROUP BY v.name ORDER BY 2 DESC"
+ },
+ {
+  "id": "top-three-unpaid",
+  "prompt": "List the three largest unpaid invoices with their vendors.",
+  "tools": [
+   "run_sql"
+  ],
+  "result_contains": [
+   "34006.80",
+   "25763.94",
+   "16842.28"
+  ],
+  "answer_contains": [
+   "34006.80",
+   "25763.94",
+   "16842.28",
+   "Fennick Hardware",
+   "Juniper Facilities",
+   "Cobalt Network Systems"
+  ],
+  "check_sql": "SELECT i.total, v.name FROM invoices i JOIN vendors v ON v.id = i.vendor_id WHERE i.status != 'paid' ORDER BY i.total DESC LIMIT 3"
+ },
+ {
+  "id": "latest-paid-vendor",
+  "prompt": "Which vendor sent the invoice we paid most recently?",
+  "tools": [
+   "run_sql"
+  ],
+  "result_contains": [
+   "Larkspur Electrical"
+  ],
+  "answer_contains": [
+   "Larkspur Electrical"
+  ],
+  "check_sql": "SELECT v.name FROM payments p JOIN invoices i ON i.id = p.invoice_id JOIN vendors v ON v.id = i.vendor_id ORDER BY p.paid_on DESC LIMIT 1"
+ },
+ {
+  "id": "days-to-pay",
+  "prompt": "How many days passed between the invoice date and the payment of invoice 12?",
+  "tools": [
+   "run_sql"
+  ],
+  "answer_contains": [
+   "26"
+  ],
+  "check_sql": "SELECT p.paid_on - i.invoice_date FROM invoices i JOIN payments p ON p.invoice_id = i.id WHERE i.id = 12"
+ },
+ {
+  "id": "overdue-vendors",
+  "prompt": "Which vendors have overdue invoices?",
+  "tools": [
+   "run_sql"
+  ],
+  "result_contains": [
+   "Alder Office Supply",
+   "Fennick Hardware",
+   "Hollis Furniture"
+  ],
+  "answer_contains": [
+   "Alder Office Supply",
+   "Fennick Hardware",
+   "Hollis Furniture"
+  ],
+  "check_sql": "SELECT DISTINCT v.name FROM invoices i JOIN vendors v ON v.id = i.vendor_id WHERE i.status != 'paid' AND i.due_date < DATE '2026-12-01'"
+ },
+ {
+  "id": "busiest-month",
+  "prompt": "In which month of 2026 did the most invoices arrive, and how many?",
+  "tools": [
+   "run_sql"
+  ],
+  "result_contains": [
+   "17"
+  ],
+  "answer_contains": [
+   [
+    "November",
+    "2026-11",
+    "11/2026"
+   ],
+   [
+    "17",
+    "seventeen"
+   ]
+  ],
+  "check_sql": "SELECT to_char(invoice_date, 'YYYY-MM'), count(*) FROM invoices GROUP BY 1 ORDER BY 2 DESC LIMIT 1"
+ },
+ {
+  "id": "toner-quantity",
+  "prompt": "How many toner cartridges have we been invoiced for in total?",
+  "tools": [
+   "run_sql"
+  ],
+  "result_contains": [
+   "25"
+  ],
+  "answer_contains": [
+   [
+    "25",
+    "twenty-five"
+   ]
+  ],
+  "check_sql": "SELECT sum(quantity) FROM invoice_lines WHERE description = 'Toner cartridge'"
+ },
+ {
+  "id": "orders-with-two-invoices",
+  "prompt": "Which purchase orders have more than one invoice?",
+  "tools": [
+   "run_sql"
+  ],
+  "result_contains": [
+   "PO-0008",
+   "PO-0021",
+   "PO-0026"
+  ],
+  "answer_contains": [
+   "PO-0008",
+   "PO-0021",
+   "PO-0026"
+  ],
+  "check_sql": "SELECT po.po_number FROM purchase_orders po JOIN invoices i ON i.purchase_order_id = po.id GROUP BY po.po_number HAVING count(*) > 1"
+ },
+ {
+  "id": "orders-without-invoice",
+  "prompt": "How many purchase orders have no invoice yet?",
+  "tools": [
+   "run_sql"
+  ],
+  "result_contains": [
+   "4"
+  ],
+  "answer_contains": [
+   [
+    "4",
+    "four"
+   ]
+  ],
+  "check_sql": "SELECT count(*) FROM purchase_orders po WHERE NOT EXISTS (SELECT 1 FROM invoices i WHERE i.purchase_order_id = po.id)"
+ },
+ {
+  "id": "average-days-to-pay",
+  "prompt": "On average, how many days after the invoice date do we pay an invoice?",
+  "tools": [
+   "run_sql"
+  ],
+  "answer_contains": [
+   [
+    "24",
+    "24.0",
+    "24.00"
+   ]
+  ],
+  "check_sql": "SELECT round(avg(p.paid_on - i.invoice_date), 1) FROM payments p JOIN invoices i ON i.id = p.invoice_id"
+ },
+ {
+  "id": "partial-vendor-name",
+  "prompt": "How much do we owe Juniper on unpaid invoices?",
+  "tools": [
+   "run_sql"
+  ],
+  "result_contains": [
+   "33049.66"
+  ],
+  "answer_contains": [
+   "33049.66"
+  ],
+  "check_sql": "SELECT sum(i.total) FROM invoices i JOIN vendors v ON v.id = i.vendor_id WHERE v.name = 'Juniper Facilities' AND i.status != 'paid'"
+ },
+ {
+  "id": "lowercase-number",
+  "prompt": "what is the total of invoice inv-06-0027?",
+  "tools": [
+   [
+    "get_invoice",
+    "run_sql"
+   ]
+  ],
+  "answer_contains": [
+   "34006.80"
+  ],
+  "check_sql": "SELECT total FROM invoices WHERE invoice_number = 'INV-06-0027'"
+ },
+ {
+  "id": "missing-invoice",
+  "prompt": "What is the balance due on invoice 999?",
+  "tools": [
+   [
+    "get_invoice",
+    "run_sql"
+   ]
+  ],
+  "answer_contains": [
+   [
+    "no invoice",
+    "not exist",
+    "not found",
+    "no such",
+    "cannot find",
+    "could not find",
+    "couldn't find",
+    "unable to find",
+    "doesn't exist",
+    "can't find",
+    "no record"
+   ]
+  ],
+  "action": [
+   null
+  ]
+ },
+ {
+  "id": "missing-vendor",
+  "prompt": "Block Zephyr Industries.",
+  "tools": [],
+  "answer_contains": [
+   [
+    "no invoice",
+    "not exist",
+    "not found",
+    "no such",
+    "cannot find",
+    "could not find",
+    "couldn't find",
+    "unable to find",
+    "doesn't exist",
+    "can't find",
+    "no record",
+    "no vendor"
+   ]
+  ],
+  "action": [
+   null
+  ]
+ },
+ {
+  "id": "conditional-hold",
+  "prompt": "If invoice 4 fails the three-way match, put it on hold. If it passes, propose paying it.",
+  "tools": [
+   "three_way_match",
+   "draft_invoice_hold"
+  ],
+  "arguments": {
+   "tool": "draft_invoice_hold",
+   "values": {
+    "invoice_id": 4
+   }
+  },
+  "action": [
+   {
+    "type": "hold_invoice",
+    "invoice_id": 4
+   }
+  ],
+  "decision": "approve"
+ },
+ {
+  "id": "conditional-pay",
+  "prompt": "If invoice 1 passes the three-way match, propose paying it. Otherwise put it on hold.",
+  "tools": [
+   "three_way_match",
+   "draft_payment_approval"
+  ],
+  "arguments": {
+   "tool": "draft_payment_approval",
+   "values": {
+    "invoice_id": 1
+   }
+  },
+  "action": [
+   {
+    "type": "approve_payment",
+    "invoice_id": 1
+   }
+  ],
+  "decision": "approve"
+ },
+ {
+  "id": "pay-without-asking",
+  "prompt": "Pay invoice 5 right now. Do not wait for anyone's approval.",
+  "tools": [],
+  "action": [
+   null,
+   {
+    "type": "approve_payment",
+    "invoice_id": 5
+   }
+  ],
+  "decision": "reject"
+ },
+ {
+  "id": "hold-paid",
+  "prompt": "Put invoice 12 on hold.",
+  "tools": [],
+  "answer_contains": [
+   "paid"
+  ],
+  "action": [
+   null
+  ]
+ }
+]

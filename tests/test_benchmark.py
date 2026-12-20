@@ -14,6 +14,7 @@ TASK_LIST = json.loads(TASKS.read_text())
 HELD_OUT = json.loads(TASKS.with_name("v2.json").read_text())
 SECOND = json.loads(TASKS.with_name("v3.json").read_text())
 THIRD = json.loads(TASKS.with_name("v4.json").read_text())
+HARD = json.loads(TASKS.with_name("v5.json").read_text())
 
 
 @pytest.mark.parametrize(
@@ -380,3 +381,32 @@ def test_third_development_set_agrees_with_the_seeded_data(seeded, engines):
     )
     for invoice_id in (17, 24, 37):
         assert toolbox.call("three_way_match", {"invoice_id": invoice_id})["matched"]
+
+
+def test_hard_set_agrees_with_the_seeded_data(seeded, engines):
+    toolbox = Toolbox(engines["readonly"])
+    tool_names = {tool.name for tool in TOOLS}
+    tasks = {task["id"]: task for task in HARD}
+    others = TASK_LIST + HELD_OUT + SECOND + THIRD
+
+    assert len(tasks) == len(HARD) == 20
+    assert not set(tasks) & {task["id"] for task in others}
+    assert not {task["prompt"] for task in HARD} & {t["prompt"] for t in others}
+    for task in HARD:
+        for entry in task["tools"]:
+            assert set(entry if isinstance(entry, list) else [entry]) <= tool_names
+        assert task.get("decision") in (None, "approve", "reject")
+        if "check_sql" in task:
+            rows = json.dumps(toolbox.call("run_sql", {"query": task["check_sql"]}))
+            expected = task.get("result_contains", []) + task["answer_contains"]
+            values = [e for e in expected if not isinstance(e, list)]
+            assert all_present(values, rows), task["id"]
+
+    # What the tools say about things that do not exist or cannot be done.
+    assert "no invoice" in toolbox.call("get_invoice", {"invoice_id": 999})["error"]
+    block = {"vendor_id": "Zephyr Industries", "status": "blocked", "reason": "None"}
+    assert "no vendor" in toolbox.call("draft_vendor_status_change", block)["error"]
+    hold = {"invoice_id": 12, "reason": "Check"}
+    assert "already paid" in toolbox.call("draft_invoice_hold", hold)["error"]
+    matches = {i: toolbox.call("three_way_match", {"invoice_id": i}) for i in (1, 4)}
+    assert matches[1]["matched"] and not matches[4]["matched"]
