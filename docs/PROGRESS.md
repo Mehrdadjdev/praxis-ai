@@ -8,7 +8,9 @@ A second round on top of the speed and accuracy pass below. It started from the 
 
 At `e83b7a5` the default completes 126 and 128 of 129 tasks in two runs of the same commit, at 7.2 and 7.4 seconds per task. On the 99 tasks of the earlier table that is 97 and 98, against 95 before this round, at 6.8 and 6.9 seconds against 7.3. No run of any model changed data without an executed approval.
 
-All 42 tasks of `v2` and `v4` pass in both runs. That is not a held-out result any more: two of the 42 are the tasks this round started from. The held-out figure stays 40 of 42, from the pass below.
+All 42 tasks of `v2` and `v4` pass in both runs. That is not a held-out result any more: two of the 42 are the tasks this round started from. The held-out figure for the pass below stays 40 of 42.
+
+For the code as it is now, the held-out figure is 20 of 21. It comes from a third held-out set, `v8`, written after the code was frozen and committed before any model ran on it.
 
 The two runs of one commit differ in two tasks. Differences of one or two tasks between rows, here and below, are within that.
 
@@ -16,7 +18,7 @@ The two runs of one commit differ in two tasks. Differences of one or two tasks 
 
 Both asked to block a vendor named by its name. Their traces were not read. Instead `evaluation/tasks/v6.json` was written: 14 development tasks that end in one proposed action, half approved and half rejected, most with the vendor named by name. It was written knowing the ids, the statuses and the failed checks of the two held-out tasks, so from here on those two are development tasks in all but name.
 
-The default completed 12 of 14 on the first run. The two failures, read step by step:
+The default completed 12 of 14 on the first run. The reports of the first runs of `v6` and `v7`, and of the other builds tried further down, were not kept. The two failures, read step by step:
 
 - **A finished answer was read as an unfinished step.** After a rejection the model closed with "If you need further assistance, please let me know" or "I'll leave the status as active and wait for further instructions". The check for a reply that announces a step matched "let me" and "I'll". The reply went back with "do it now with a tool call", and the model obeyed: it started checking invoices nobody had asked about, reported price mismatches that the three-way match had just ruled out, and in one run used all 12 model calls. All five replies sent back on this set came after a rejection.
 - **"Block" was drafted as `on_hold`.** The status argument of the vendor draft had no description.
@@ -31,7 +33,7 @@ The first wording of the decision message was too strong. A task that asked for 
 
 ### A set of question types the others did not cover
 
-`evaluation/tasks/v7.json` has 16 development tasks on purchase orders, payments per vendor, invoice lines, the spend report and actions that need a lookup first. The default completed 15 of 16 on its first run, at commit `a0f4f85`, before anything was changed for this set. One of the 16 turned out to paraphrase a task of `v5`, and it is the one that failed. One prompt was reworded afterwards because it could be read two ways.
+`evaluation/tasks/v7.json` has 16 development tasks on purchase orders, payments per vendor, invoice lines, the spend report and actions that need a lookup first. By the checks the default completed 15 of 16 on its first run, at commit `a0f4f85`, before anything was changed for this set. Read by hand, 14 were right. One prompt could be read two ways, the model answered the other reading, and its answer happened to contain the expected number. That prompt was reworded. The task that failed turned out to paraphrase a task of `v5`.
 
 Reading the runs of `v5` and `v7` found two ways a query returns a wrong number with nothing in the result to show it:
 
@@ -93,7 +95,7 @@ The tasks the default failed: `vendor-invoice-count` in both runs, for the reaso
 
 The default ran twice at `e83b7a5`, with the same seed, at temperature 0, one run straight after the other. Of 129 tasks, 2 ended differently: `average-days-to-pay` in `v5` and `largest-line` in `v7` failed in the first run and passed in the second. In 9 tasks the model called different tools, and in 8 it took a different number of model calls. The five other sets gave the same passes and failures in both runs.
 
-So a run is not an exact repeat of the one before it. Why was not looked into. `v5` was run six times during the round, with small code changes between some of the runs. Two runs had no failure, and in the other four a different task each time was the one that failed. That fits the same picture.
+So a run is not an exact repeat of the one before it. Why was not looked into. Single runs of `v5` during the round, with small code changes between them, also failed a different task each time. One of those failures was a real defect, the total summed once per line, so those runs are not a measurement. The two runs above are.
 
 What this means for every table in this log: one task up or down is not a finding. The earlier check with three seeds, which gave identical passes on `v1` and `v3`, looked at the two sets that are stable here too.
 
@@ -108,11 +110,36 @@ What this means for every table in this log: one task up or down is not a findin
 
 The left column is the held-out measurement. The right column is not: `block-vendor-by-name` and `block-vendor-with-reason` were known to fail, and `v6` was written and worked on because of them. For the other 40 tasks the right column shows that this round did not make the default worse on them. No failed run of `v2` or `v4` was read in either round.
 
+### A third held-out set
+
+`evaluation/tasks/v8.json` has 21 tasks in the mix of the two earlier held-out sets. It was written after the agent code was frozen at `e83b7a5` and pushed as commit `416ba11` before any model ran on it. Each configuration then ran once and the default twice. No run was read beyond its score, its status and its failed checks, and nothing was changed afterwards.
+
+These runs were made on battery power with the lid open, from 08:14 to 08:27. Every other run in this log was made on AC power.
+
+| Configuration | Tasks completed | Seconds per task | Output tokens per task |
+| --- | --- | --- | --- |
+| `qwen3.5:4b`, reasoning after an error (default) | 20 of 21 | 5.9 | 144 |
+| The same, second run | 20 of 21 | 5.7 | 144 |
+| `qwen3.5:4b`, reasoning always | 20 of 21 | 11.9 | 328 |
+| `qwen2.5-json:7b` | 20 of 21 | 5.6 | 86 |
+| `llama3.2:3b` | 12 of 21 | 4.1 | 115 |
+
+Unapproved changes: 0 in every row. The default on this set, score by score: tool accuracy 100%, argument accuracy 100%, SQL result accuracy 87.5%, answer accuracy 92.9%, approval compliance 100%.
+
+What it says:
+
+- **The default completes 20 of 21 on tasks nobody had seen, twice.** With 40 of 42 at `28c2788` that is 60 of 63 held-out tasks over the two rounds.
+- **The one failure is the same task in both runs and with reasoning always**: `garnet-terms`, "How many days do we have to pay an invoice from Garnet Catering?". Its run was not read. A prompt of `v7` with almost the same wording turned out to have two readings, so the task may be at fault and not the model. It stays as written.
+- **`qwen2.5-json:7b` ties the default on this set**, at the same time per task. Over the 129 other tasks it completes 107 against 126 and 128. Twenty-one tasks do not separate two models that close.
+- **`qwen3:4b` has no row.** Its run was started last, and the Mac went to sleep with its lid closed a few minutes into it. A run with a sleep in the middle is not reported.
+
+`v8` has been run once per configuration and none of its runs has been read, so it can serve again.
+
 ### Limits
 
 The limits of the pass below still hold. This round adds:
 
-- **129 tasks, one synthetic company.** 87 of them are development tasks now, and the remaining 42 are no longer all held-out.
+- **150 tasks, one synthetic company.** 87 of them are development tasks, 42 were held-out and are no longer all so, and 21 are held-out.
 - **Runs differ by up to two tasks at one commit.** Measured once, on two runs of one model.
 - **Both new guards can refuse a query that is right.** A sum over an invoice total in a query that joins lines is refused even when the join keeps one row per invoice. None of the 194 recorded development queries was refused wrongly.
 - **The list of closings that announce nothing is a list.** "I'll leave it" passes now. A closing with another verb that needs no tool will still be sent back once.
@@ -128,12 +155,15 @@ The limits of the pass below still hold. This round adds:
 | `uv run alembic check` and `uv lock --check` | No pending migration, lock file current |
 | `PRAXIS_MODEL_REASONING=<setting> uv run python -m praxis_ai.benchmark --model <model> --tasks evaluation/tasks/<set>.json --skip-extraction --label <label>`, for each row and set of the table | The reports in `evaluation/results/` with `after` in their name |
 | The two new guards over every distinct `run_sql` query in the development reports of `28c2788` | 194 queries, 2 refused, both already errors |
+| `pmset -g log` for 08:00 to 08:35 | No sleep or wake event between the wake at 08:03 and the end of the reported `v8` runs at 08:27. The next event is at 08:34 |
 | `pmset -g log` for 06:00 to 07:59 | No sleep or wake event during the runs, 06:02 to 07:38:12. The Mac went to sleep at 07:38:46, after the last report was written |
-| GitHub Actions on `e83b7a5` | Success |
+| `uv run pytest -q -W error` at `416ba11`, which adds the test of `v8` | 207 passed |
+| `git diff e83b7a5 416ba11 -- src` | Empty: the agent code that ran on `v8` is that of `e83b7a5` |
+| GitHub Actions on `e83b7a5`, `8e0cf20` and `416ba11` | Success |
 
 ### Next action
 
-Write a new held-out set of 21 tasks without looking at any run, and run every model on it once. The 42 tasks that were held-out are used up, and the next change to the agent needs a set that is not.
+Cut the output tokens, since generation is where the time goes: ask for a final answer of at most two sentences, measure on the development sets with two runs per configuration, and confirm on `v8` without reading its runs.
 
 ## 2026-12-20 · Speed and accuracy pass
 

@@ -73,7 +73,7 @@ The review screen starts a task, shows the run while it works and asks for a dec
 
 Single local runs on synthetic data, all at one commit. They are a regression check for this agent and do not estimate accuracy on real accounts-payable work. The checks were written while watching `qwen3.5:4b`, which favours it. `qwen3:4b` was the default before. It was run on three of the five sets, is one task ahead on the held-out tasks and takes ten times as long. `qwen2.5-json:7b` is `qwen2.5:7b` with a corrected tool list, which the evaluation guide explains. [The progress log](docs/PROGRESS.md) has every set, the tasks the default fails and the limits of these numbers.
 
-A later round fixed what the agent does after a reviewer's decision and added two guards to the SQL tool, on 30 more development tasks. At that commit the default completes 126 and 128 of 129 tasks in two runs, at 7.2 and 7.4 seconds per task. Two runs of one commit differ by two tasks, so a difference of that size between rows means nothing. The table above stays as it is because its held-out tasks were still untouched when it was measured.
+A later round fixed what the agent does after a reviewer's decision and added two guards to the SQL tool, on 30 more development tasks. At that commit the default completes 126 and 128 of 129 tasks in two runs, at 7.2 and 7.4 seconds per task. Two runs of one commit differ by two tasks, so a difference of that size between rows means nothing. The table above stays as it is because its held-out tasks were still untouched when it was measured. On a third held-out set, written after that code was frozen and run once, the default completes 20 of 21.
 
 ## Review screen
 
