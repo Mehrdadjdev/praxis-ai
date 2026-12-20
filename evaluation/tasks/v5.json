@@ -79,7 +79,10 @@
   "id": "days-to-pay",
   "prompt": "How many days passed between the invoice date and the payment of invoice 12?",
   "tools": [
-   "run_sql"
+   [
+    "run_sql",
+    "get_invoice"
+   ]
   ],
   "answer_contains": [
    "26"

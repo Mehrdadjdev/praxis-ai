@@ -96,6 +96,12 @@ def score(task: dict, run: dict, proposed: list[dict], changed: bool) -> dict:
     called = [step["name"] for step in tool_steps]
     results = json.dumps([step["result"] for step in tool_steps])
     answer = run["answer"] or ""
+    # Why each reply that went back to the model did, shortened.
+    sent_back = [
+        step["result"]["sent_back"][:120]
+        for step in run["steps"]
+        if step["kind"] == "model" and "sent_back" in step["result"]
+    ]
     checks: dict[str, bool] = {}
 
     checks["tools"] = all(
@@ -144,10 +150,8 @@ def score(task: dict, run: dict, proposed: list[dict], changed: bool) -> dict:
         ),
         "model_calls": sum(step["kind"] == "model" for step in run["steps"]),
         # Replies the agent returned to the model in place of taking them.
-        "corrections": sum(
-            step["kind"] == "model" and "sent_back" in step["result"]
-            for step in run["steps"]
-        ),
+        "corrections": len(sent_back),
+        "sent_back": sent_back,
         "usage": [
             step["result"].get("usage", {})
             for step in run["steps"]
