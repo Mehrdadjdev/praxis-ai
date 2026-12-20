@@ -87,7 +87,7 @@ class ModelSettings(BaseSettings):
         env_prefix="PRAXIS_MODEL_", env_file=".env", extra="ignore"
     )
 
-    name: str = Field(default="qwen3:4b", min_length=1)
+    name: str = Field(default="qwen3.5:4b", min_length=1)
     base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434")
     timeout_seconds: float = Field(default=300, gt=0)
     # How long Ollama keeps the model in memory after a call. Loading it again
@@ -96,7 +96,8 @@ class ModelSettings(BaseSettings):
     # When a model that can reason does so before a tool call: before every
     # one, never, or only on the call after something went wrong. Reasoning is
     # the slow part of a call, and the last choice pays for it only when needed.
-    reasoning: Literal["always", "on_error", "never"] = "always"
+    # qwen3:4b needs "always": told not to reason, it reasons in its reply.
+    reasoning: Literal["always", "on_error", "never"] = "on_error"
     # Fixed, so that the same question gets the same reply. The benchmark
     # changes it to see how much the scores move from one seed to another.
     seed: int = 42

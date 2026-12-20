@@ -22,8 +22,11 @@ def ollama(capabilities: list[str], reply: dict | None = None, status: int = 200
             status, json=reply or {"message": {"role": "assistant", "content": "Hi"}}
         )
 
+    # Reasoning before every tool call, so that these tests see the capability
+    # being asked for. The default asks only after something went wrong.
     model = OllamaModel(
-        ModelSettings(name="test-model"), transport=httpx.MockTransport(handler)
+        ModelSettings(name="test-model", reasoning="always"),
+        transport=httpx.MockTransport(handler),
     )
     return model, requests
 
@@ -169,3 +172,9 @@ def test_a_varied_reply_is_sampled_with_another_seed():
     plain, varied = (request["options"] for request in requests)
     assert (plain["temperature"], plain["seed"]) == (0, 42)
     assert (varied["temperature"], varied["seed"]) == (0.7, 44)
+
+
+def test_default_is_the_fast_model_that_reasons_only_after_an_error():
+    settings = ModelSettings(_env_file=None)
+
+    assert (settings.name, settings.reasoning) == ("qwen3.5:4b", "on_error")

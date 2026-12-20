@@ -1,6 +1,6 @@
 """Measure whether a model picks the right tool with the right arguments.
 
-    uv run python -m praxis_ai.tool_call_eval --model qwen3:4b
+    uv run python -m praxis_ai.tool_call_eval --model qwen3.5:4b
 
 One prompt, one model reply, no tool is run, so this needs Ollama and no
 database. It checks the first tool call against evaluation/tool_calls/v1.json.

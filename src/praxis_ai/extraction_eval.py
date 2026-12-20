@@ -1,6 +1,6 @@
 """Measure extraction field accuracy on the versioned invoice set.
 
-    uv run python -m praxis_ai.extraction_eval --model qwen3:4b
+    uv run python -m praxis_ai.extraction_eval --model qwen3.5:4b
 
 Needs Ollama with the named model. Needs no database: reference checks are
 tested separately, and this measures only what the model reads.

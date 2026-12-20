@@ -1,6 +1,6 @@
 """Run the versioned task set against a model and score what the agent did.
 
-    uv run python -m praxis_ai.benchmark --model qwen3:4b
+    uv run python -m praxis_ai.benchmark --model qwen3.5:4b
     uv run python -m praxis_ai.benchmark --tasks evaluation/tasks/v2.json
 
 Needs the Compose PostgreSQL and Ollama with the named model. Every task runs
