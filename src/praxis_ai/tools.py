@@ -39,6 +39,14 @@ MAX_REPAIRS = 3
 COLUMN_NAMES = {
     column.name for table in Base.metadata.tables.values() for column in table.columns
 }
+# Each foreign key column and the table whose id it holds, read from the models:
+# invoice_id -> invoices, purchase_order_line_id -> purchase_order_lines.
+KEY_TABLES = {
+    column.name: key.column.table.name
+    for table in Base.metadata.tables.values()
+    for column in table.columns
+    for key in column.foreign_keys
+}
 STATEMENT_TIMEOUT_MS = 5000
 
 # Anything that writes, locks or is not understood as a plain query.
@@ -159,7 +167,71 @@ def guard_select(query: str) -> str:
             "sum is too high. Add up total FROM invoices, or amount FROM "
             "payments, without joining invoice_lines or purchase_order_lines."
         )
+    if (keys := _keys_of_different_tables(statement)) is not None:
+        # Such a join runs and returns rows that mean nothing.
+        raise ToolError(
+            f"{keys[0]} is an id of {keys[1]}, and {keys[2]} is an id of "
+            f"{keys[3]}. They are never equal by meaning. A column named "
+            "invoice_id holds invoices.id, purchase_order_id holds "
+            "purchase_orders.id, purchase_order_line_id holds "
+            "purchase_order_lines.id and vendor_id holds vendors.id."
+        )
     return statement.sql(dialect="postgres")
+
+
+def _keys_of_different_tables(
+    statement: exp.Expression,
+) -> tuple[str, str, str, str] | None:
+    """The first two key columns compared with each other that belong to
+    different tables, each with its table.
+
+    A model looking for orders without an invoice wrote purchase_orders.id NOT
+    IN (SELECT purchase_order_line_id FROM invoice_lines). That runs, and its
+    count of zero reads like an answer.
+    """
+    tables = {
+        table.alias_or_name.lower(): table.name.lower()
+        for table in statement.find_all(exp.Table)
+    }
+
+    def home(column: exp.Column) -> str | None:
+        name = column.name.lower()
+        if name in KEY_TABLES:
+            return KEY_TABLES[name]
+        if name != "id":
+            return None
+        if column.table:
+            table = tables.get(column.table.lower())
+        else:
+            # A bare id belongs to the one table its SELECT reads, if it is one.
+            select = column.find_ancestor(exp.Select)
+            read = _tables_read(select) if select is not None else set()
+            table = next(iter(read)) if len(read) == 1 else None
+        return table if table in Base.metadata.tables else None
+
+    pairs = [(node.this, node.expression) for node in statement.find_all(exp.EQ)]
+    for node in statement.find_all(exp.In):
+        inner = node.args.get("query")
+        inner = inner.this if isinstance(inner, exp.Subquery) else inner
+        if isinstance(inner, exp.Select) and len(inner.expressions) == 1:
+            pairs.append((node.this, inner.expressions[0].unalias()))
+    for left, right in pairs:
+        if not (isinstance(left, exp.Column) and isinstance(right, exp.Column)):
+            continue
+        one, other = home(left), home(right)
+        if one and other and one != other:
+            return left.sql(), one, right.sql(), other
+    return None
+
+
+def _tables_read(select: exp.Select) -> set[str]:
+    """The tables a SELECT names in its own FROM and JOINs."""
+    sources = [select.args.get("from_"), *(select.args.get("joins") or [])]
+    return {
+        source.this.name.lower()
+        for source in sources
+        if source is not None and isinstance(source.this, exp.Table)
+    }
 
 
 def _sums_a_total_once_per_line(statement: exp.Expression) -> bool:
@@ -167,13 +239,7 @@ def _sums_a_total_once_per_line(statement: exp.Expression) -> bool:
     a SELECT that also joins their lines. The join repeats the invoice for
     every line, so a total of 100 on three lines adds up to 300."""
     for select in statement.find_all(exp.Select):
-        sources = [select.args.get("from_"), *(select.args.get("joins") or [])]
-        tables = {
-            source.this.name.lower()
-            for source in sources
-            if source is not None and isinstance(source.this, exp.Table)
-        }
-        if not tables & LINE_TABLES:
+        if not _tables_read(select) & LINE_TABLES:
             continue
         for total in select.find_all(exp.Sum, exp.Avg):
             # An aggregate inside a subquery belongs to that subquery.

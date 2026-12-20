@@ -147,6 +147,66 @@ def test_guard_refuses_a_total_added_up_once_per_line():
         assert guard_select(query)
 
 
+@pytest.mark.parametrize(
+    "query, named",
+    [
+        (
+            (
+                "SELECT count(*) FROM purchase_orders WHERE id NOT IN "
+                "(SELECT purchase_order_line_id FROM invoice_lines)"
+            ),
+            (
+                "id is an id of purchase_orders, and purchase_order_line_id is an id "
+                "of purchase_order_lines"
+            ),
+        ),
+        (
+            "SELECT i.id FROM invoices i JOIN payments p ON p.id = i.id",
+            "p.id is an id of payments, and i.id is an id of invoices",
+        ),
+        (
+            (
+                "SELECT 1 FROM invoices i JOIN invoice_lines il "
+                "ON il.purchase_order_line_id = i.purchase_order_id"
+            ),
+            "il.purchase_order_line_id is an id of purchase_order_lines",
+        ),
+    ],
+)
+def test_guard_refuses_keys_of_different_tables_compared(query, named):
+    with pytest.raises(ToolError) as error:
+        guard_select(query)
+    assert named in str(error.value)
+
+
+def test_guard_accepts_keys_that_belong_together():
+    for query in (
+        (
+            "SELECT po.id FROM purchase_orders po WHERE NOT EXISTS "
+            "(SELECT 1 FROM invoices i WHERE i.purchase_order_id = po.id)"
+        ),
+        (
+            "SELECT i.id FROM invoices i JOIN payments p ON p.invoice_id = i.id "
+            "JOIN vendors v ON v.id = i.vendor_id WHERE i.id = 5"
+        ),
+        (
+            "SELECT a.id FROM invoices a JOIN invoices b ON a.vendor_id = b.vendor_id "
+            "AND a.id <> b.id"
+        ),
+        "SELECT id FROM invoices WHERE vendor_id IN (SELECT id FROM vendors)",
+        (
+            "WITH big AS (SELECT id, vendor_id FROM invoices WHERE total > 100) "
+            "SELECT v.name FROM big JOIN vendors v ON v.id = big.vendor_id "
+            "WHERE big.id = v.payment_terms_days"
+        ),
+        (
+            "SELECT il.id FROM invoice_lines il JOIN purchase_order_lines pol "
+            "ON pol.id = il.purchase_order_line_id"
+        ),
+    ):
+        assert guard_select(query)
+
+
 def test_guard_accepts_every_real_status_and_other_text_filters():
     for query in (
         "SELECT id FROM invoices WHERE status IN ('received', 'approved', 'on_hold')",
