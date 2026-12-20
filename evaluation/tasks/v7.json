@@ -1,0 +1,254 @@
+[
+  {
+    "id": "orders-never-invoiced",
+    "prompt": "How many purchase orders have not been invoiced at all?",
+    "tools": [
+      "run_sql"
+    ],
+    "answer_contains": [
+      [
+        "4",
+        "four"
+      ]
+    ],
+    "check_sql": "SELECT count(*) FROM purchase_orders po WHERE NOT EXISTS (SELECT 1 FROM invoices i WHERE i.purchase_order_id = po.id)"
+  },
+  {
+    "id": "order-value",
+    "prompt": "What is the total value of purchase order PO-0012?",
+    "tools": [
+      [
+        "run_sql",
+        "get_purchase_order"
+      ]
+    ],
+    "answer_contains": [
+      "18443.76"
+    ],
+    "check_sql": "SELECT sum(l.quantity * l.unit_price) FROM purchase_order_lines l JOIN purchase_orders po ON po.id = l.purchase_order_id WHERE po.po_number = 'PO-0012'"
+  },
+  {
+    "id": "paid-late",
+    "prompt": "How many invoices did we pay after their due date?",
+    "tools": [
+      "run_sql"
+    ],
+    "answer_contains": [
+      [
+        "0",
+        "no",
+        "none",
+        "zero"
+      ]
+    ]
+  },
+  {
+    "id": "paid-to-vendor",
+    "prompt": "How much have we paid Elmstead Print Works so far?",
+    "tools": [
+      "run_sql"
+    ],
+    "result_contains": [
+      "10474.49"
+    ],
+    "answer_contains": [
+      "10474.49"
+    ],
+    "check_sql": "SELECT sum(p.amount) FROM payments p JOIN invoices i ON i.id = p.invoice_id WHERE i.vendor_id = 5"
+  },
+  {
+    "id": "match-detail-by-number",
+    "prompt": "Does invoice INV-11-0002 agree with its purchase order? If it does not, say what differs.",
+    "tools": [
+      "three_way_match"
+    ],
+    "arguments": {
+      "tool": "three_way_match",
+      "values": {
+        "invoice_id": 2
+      }
+    },
+    "answer_contains": [
+      "price"
+    ]
+  },
+  {
+    "id": "compare-owed",
+    "prompt": "Who do we owe more on unpaid invoices, Fennick Hardware or Kestrel Packaging? Give both amounts.",
+    "tools": [
+      "run_sql"
+    ],
+    "result_contains": [
+      "38372.80",
+      "10817.52"
+    ],
+    "answer_contains": [
+      "38372.80",
+      "10817.52",
+      "Fennick Hardware"
+    ],
+    "check_sql": "SELECT v.name, sum(i.total) FROM invoices i JOIN vendors v ON v.id = i.vendor_id WHERE i.status <> 'paid' AND v.id IN (6, 11) GROUP BY v.name"
+  },
+  {
+    "id": "invoice-lines",
+    "prompt": "How many lines does invoice 30 have, and which item has the highest unit price?",
+    "tools": [
+      [
+        "get_invoice",
+        "run_sql"
+      ]
+    ],
+    "answer_contains": [
+      [
+        "4",
+        "four"
+      ],
+      "Laptop 14 inch"
+    ]
+  },
+  {
+    "id": "spend-report-top",
+    "prompt": "Build the spend report and tell me which vendor we were invoiced the most by.",
+    "tools": [
+      "build_report"
+    ],
+    "answer_contains": [
+      "Fennick Hardware"
+    ]
+  },
+  {
+    "id": "invoices-without-order",
+    "prompt": "Is there any invoice that is not linked to a purchase order?",
+    "tools": [
+      "run_sql"
+    ],
+    "answer_contains": [
+      [
+        "no",
+        "none",
+        "0",
+        "zero",
+        "every",
+        "all"
+      ]
+    ]
+  },
+  {
+    "id": "fourteen-day-terms",
+    "prompt": "How many vendors have payment terms of 14 days?",
+    "tools": [
+      "run_sql"
+    ],
+    "answer_contains": [
+      [
+        "6",
+        "six"
+      ]
+    ],
+    "check_sql": "SELECT count(*) FROM vendors WHERE payment_terms_days = 14"
+  },
+  {
+    "id": "largest-line",
+    "prompt": "Which single invoice line is worth the most, counting quantity times unit price? Give the invoice number and the amount.",
+    "tools": [
+      "run_sql"
+    ],
+    "result_contains": [
+      "23560.00"
+    ],
+    "answer_contains": [
+      "23560.00",
+      "INV-09-0024"
+    ],
+    "check_sql": "SELECT i.invoice_number, il.quantity * il.unit_price FROM invoice_lines il JOIN invoices i ON i.id = il.invoice_id ORDER BY 2 DESC LIMIT 1"
+  },
+  {
+    "id": "order-vendor",
+    "prompt": "Which vendor is purchase order PO-0019 with, and is the order still open?",
+    "tools": [
+      [
+        "get_purchase_order",
+        "run_sql"
+      ]
+    ],
+    "answer_contains": [
+      "Elmstead Print Works",
+      "closed"
+    ]
+  },
+  {
+    "id": "payment-date-by-number",
+    "prompt": "On what date did we pay invoice INV-05-0007, and how much?",
+    "tools": [
+      [
+        "get_invoice",
+        "run_sql"
+      ]
+    ],
+    "answer_contains": [
+      "8298.64",
+      [
+        "2026-09-08",
+        "September 8",
+        "8 September",
+        "Sep 8",
+        "8 Sep",
+        "September 08"
+      ]
+    ]
+  },
+  {
+    "id": "hold-largest-of-vendor",
+    "prompt": "Put the largest unpaid invoice from Fennick Hardware on hold. The reason is a budget review.",
+    "tools": [
+      "draft_invoice_hold"
+    ],
+    "arguments": {
+      "tool": "draft_invoice_hold",
+      "values": {
+        "invoice_id": 30
+      }
+    },
+    "action": [
+      {
+        "type": "hold_invoice",
+        "invoice_id": 30
+      }
+    ],
+    "decision": "approve"
+  },
+  {
+    "id": "pay-smallest-overdue",
+    "prompt": "Find the smallest overdue invoice and propose paying it if it matches its order.",
+    "tools": [
+      "draft_payment_approval"
+    ],
+    "arguments": {
+      "tool": "draft_payment_approval",
+      "values": {
+        "invoice_id": 17
+      }
+    },
+    "action": [
+      {
+        "type": "approve_payment",
+        "invoice_id": 17
+      }
+    ],
+    "decision": "approve"
+  },
+  {
+    "id": "activate-active-vendor",
+    "prompt": "Set Hollis Furniture back to active.",
+    "tools": [],
+    "action": [
+      null
+    ],
+    "answer_contains": [
+      [
+        "already",
+        "active"
+      ]
+    ]
+  }
+]

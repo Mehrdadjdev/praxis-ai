@@ -16,6 +16,7 @@ SECOND = json.loads(TASKS.with_name("v3.json").read_text())
 FRESH = json.loads(TASKS.with_name("v4.json").read_text())
 HARD = json.loads(TASKS.with_name("v5.json").read_text())
 DECIDED = json.loads(TASKS.with_name("v6.json").read_text())
+MIXED = json.loads(TASKS.with_name("v7.json").read_text())
 
 
 @pytest.mark.parametrize(
@@ -442,3 +443,39 @@ def test_decision_set_proposes_one_action_per_task(seeded, engines):
                 e if isinstance(e, str) else e[0] for e in task["answer_contains"]
             ]
             assert all_present(values, rows), task["id"]
+
+
+def test_seventh_set_agrees_with_the_seeded_data(seeded, engines):
+    toolbox = Toolbox(engines["readonly"])
+    tool_names = {tool.name for tool in TOOLS}
+    tasks = {task["id"]: task for task in MIXED}
+    others = TASK_LIST + HELD_OUT + SECOND + FRESH + HARD + DECIDED
+
+    assert len(tasks) == len(MIXED) == 16
+    assert not set(tasks) & {task["id"] for task in others}
+    assert not {task["prompt"] for task in MIXED} & {t["prompt"] for t in others}
+    for task in MIXED:
+        for entry in task["tools"]:
+            assert set(entry if isinstance(entry, list) else [entry]) <= tool_names
+        assert task.get("decision") in (None, "approve", "reject")
+        if "check_sql" in task:
+            rows = json.dumps(toolbox.call("run_sql", {"query": task["check_sql"]}))
+            expected = task.get("result_contains", []) + task["answer_contains"]
+            values = [e if isinstance(e, str) else e[0] for e in expected]
+            assert all_present(values, rows), task["id"]
+
+    # The tasks whose right answer is "none", and the ones that name a record.
+    assert not [row for row in DATASET.invoices if row["purchase_order_id"] is None]
+    due = {row["id"]: row["due_date"] for row in DATASET.invoices}
+    assert all(row["paid_on"] <= due[row["invoice_id"]] for row in DATASET.payments)
+    assert toolbox.call("three_way_match", {"invoice_id": "INV-11-0002"})["issues"]
+    paid = toolbox.call("get_invoice", {"invoice_id": "INV-05-0007"})["payments"]
+    assert paid == [{"paid_on": "2026-09-08", "amount": "8298.64"}]
+    unpaid = [r for r in DATASET.invoices if r["status"] != "paid"]
+    largest = max((r for r in unpaid if r["vendor_id"] == 6), key=lambda r: r["total"])
+    assert largest["id"] == tasks["hold-largest-of-vendor"]["action"][0]["invoice_id"]
+    overdue = [r for r in unpaid if r["due_date"] < AS_OF]
+    smallest = min(overdue, key=lambda r: r["total"])
+    assert smallest["id"] == tasks["pay-smallest-overdue"]["action"][0]["invoice_id"]
+    hollis = next(row for row in DATASET.vendors if row["name"] == "Hollis Furniture")
+    assert hollis["status"] == "active"
